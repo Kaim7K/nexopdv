@@ -1,3 +1,4 @@
+import { fiadoPayments } from '../fiado-payments.js';
 import { archiveProduct } from '../product-trash.js';
 import bcrypt from 'bcryptjs';
 import { randomUUID } from 'node:crypto';
@@ -330,7 +331,8 @@ export async function handleEntityRequest(
       record &&
       user.role === 'vendedor' &&
       table === 'sales' &&
-      record.seller_id !== user.id
+      record.seller_id !== user.id &&
+      record.sale_type !== 'fiado'
     )
       return send(res, 403, {
         message: 'Sem permissão para acessar este registro.',
@@ -461,6 +463,8 @@ export async function handleEntityRequest(
       'status',
       'settlement_date',
       'settlement_method',
+      'amount',
+      'operation_id',
       'settled_by_id',
       'settled_by_name',
       'cancellation_reason',
@@ -483,15 +487,18 @@ export async function handleEntityRequest(
       )
     )
       return send(res, 400, { message: 'Forma de quitação inválida.' });
-    const sellerOnly = user.role === 'vendedor';
+    const sellerOnly = user.role === 'vendedor' && req.body.status !== 'quitado';
     const [current] =
       await sql`SELECT id,data FROM nexo.records WHERE id=${id} AND market_id=${user.market_id} AND entity='fiado_records' AND (${!sellerOnly} OR data->>'seller_id'=${user.id})`;
     if (!current)
       return send(res, 404, {
         message: 'Fiado não encontrado ou sem permissão.',
       });
+    const history = Array.isArray(current.data.payment_history) ? current.data.payment_history : fiadoPayments(current.data);
+    if (req.body.operation_id && history.some(payment => payment.operation_id === req.body.operation_id)) return send(res, 200, { id: current.id, ...current.data });
     const isReopening = req.body.status === 'pendente';
     if (isReopening) {
+      if (!['admin', 'gerente'].includes(user.role)) return send(res, 403, { message: 'Somente administradores e gerentes podem reabrir fiados.' });
       if (current.data.status !== 'quitado')
         return send(res, 409, {
           message: 'Somente fiados quitados podem ser reabertos.',
@@ -501,89 +508,91 @@ export async function handleEntityRequest(
         message: 'Somente fiados pendentes podem ser quitados ou cancelados.',
       });
     }
-    const fiadoUpdate = isReopening
-      ? {
-          status: 'pendente',
-          settlement_date: null,
-          settlement_method: null,
-          settled_by_id: null,
-          settled_by_name: null,
-          cancellation_reason: null,
-        }
-      : {
-          status: req.body.status,
-          settled_by_id: user.id,
-          settled_by_name: user.full_name || user.email,
-          ...(req.body.status === 'quitado'
-            ? {
-                settlement_date: new Date().toISOString(),
-                settlement_method: req.body.settlement_method,
-              }
-            : { cancellation_reason: text(req.body.cancellation_reason, 500) }),
-        };
-    const settlesInCash =
-      req.body.status === 'quitado' &&
-      req.body.settlement_method === 'dinheiro';
-    const openSession = settlesInCash
-      ? await findOpenCashSession(sql, user.market_id, user.id)
-      : null;
-    const settlementAt = fiadoUpdate.settlement_date || new Date().toISOString();
+    const receiving = req.body.status === 'quitado';
+    const lastPayment = [...history].reverse().find(payment => payment.status !== 'estornado');
+    const pending = roundMoney(current.data.pending_amount ?? (current.data.status === 'quitado' ? 0 : current.data.total_amount));
+    const amount = receiving ? roundMoney(req.body.amount ?? pending) : 0;
+    if (receiving && (!Number.isFinite(Number(req.body.amount ?? pending)) || amount <= 0 || amount > pending))
+      return send(res, 400, { message: 'Informe um valor maior que zero e menor ou igual ao saldo pendente.' });
+    const openSession = receiving ? await findOpenCashSession(sql, user.market_id, user.id) : null;
+    if (receiving && !openSession)
+      return send(res, 409, { message: 'Abra seu caixa para registrar o recebimento.' });
+    const remaining = isReopening
+      ? roundMoney(pending + Number(lastPayment?.amount ?? current.data.total_amount))
+      : receiving ? roundMoney(pending - amount) : pending;
+    const settlementAt = new Date().toISOString();
+    const paymentId = `${id}:${randomUUID()}`;
+    const payment = { id: paymentId, operation_id: text(req.body.operation_id, 100) || null, amount, method: req.body.settlement_method,
+      cash_session_id: openSession?.id || null, operator_id: user.id,
+      operator_name: user.full_name || user.email, created_at: settlementAt, origin: 'fiado', status: 'ativo' };
+    const fiadoUpdate = {
+      status: isReopening ? 'pendente' : receiving ? (remaining === 0 ? 'quitado' : 'pendente') : 'cancelado',
+      pending_amount: remaining,
+      payment_history: isReopening ? history.map(item => item.id === lastPayment?.id ? { ...item, status: 'estornado' } : item)
+        : receiving ? [...history, payment] : history,
+      settlement_date: receiving && remaining === 0 ? settlementAt : null,
+      settlement_method: receiving && remaining === 0 ? req.body.settlement_method : null,
+      settled_by_id: receiving && remaining === 0 ? user.id : null,
+      settled_by_name: receiving && remaining === 0 ? user.full_name || user.email : null,
+      settlement_cash_session_id: receiving && remaining === 0 ? openSession.id : null,
+      settlement_cash_movement_id: null,
+      cancellation_reason: text(req.body.cancellation_reason, 500) || null,
+    };
+    const { id: receiptId, ...movementPayment } = payment;
     const cashMovementPayload = {
-      cash_session_id: openSession?.id || null,
-      type: 'entrada',
-      amount: roundMoney(Number(current.data.total_amount || 0)),
-      note: `Recebimento da venda fiada #${text(current.data.sale_number, 50) || 'sem número'}`,
-      status: 'ativo',
-      origin: 'fiado',
-      fiado_settlement_id: id,
-      sale_id: current.data.sale_id || null,
-      sale_number: current.data.sale_number || null,
+      ...movementPayment, payment_method: req.body.settlement_method,
+      type: 'entrada', note: `Recebidos fiados · #${text(current.data.sale_number, 50)}`,
+      fiado_settlement_id: receiptId, fiado_record_id: id,
+      sale_id: current.data.sale_id || null, sale_number: current.data.sale_number || null,
       responsible_name: text(current.data.responsible_name, 180),
-      operator_id: user.id,
-      operator_name: user.full_name || user.email,
-      created_at: settlementAt,
     };
     const expectedStatus = isReopening ? 'quitado' : 'pendente';
     const actionType = isReopening
       ? 'fiado_quitacao_desfeita'
-      : req.body.status === 'quitado'
-        ? 'fiado_quitado'
+      : receiving
+        ? remaining === 0 ? 'fiado_quitado' : 'fiado_recebimento_parcial'
         : 'fiado_cancelado';
     const actionDescription = isReopening
       ? `Quitação do fiado #${text(current.data.sale_number, 50) || 'sem número'} desfeita`
-      : req.body.status === 'quitado'
-        ? `Fiado #${text(current.data.sale_number, 50) || 'sem número'} quitado`
+      : receiving
+        ? `Fiado #${text(current.data.sale_number, 50) || 'sem número'} ${remaining === 0 ? 'quitado' : 'recebido parcialmente'}`
         : `Fiado #${text(current.data.sale_number, 50) || 'sem número'} cancelado`;
     const [r] = await sql`
-      WITH movement AS (
-        INSERT INTO nexo.records(market_id,entity,data)
-        SELECT ${user.market_id},'cash_movements',${JSON.stringify(cashMovementPayload)}::jsonb
-        WHERE ${Boolean(settlesInCash && openSession)}
-        ON CONFLICT DO NOTHING
-        RETURNING id
-      ), reversed_movement AS (
+      WITH updated AS (
         UPDATE nexo.records
-        SET data=data || jsonb_build_object(
-          'status','estornado','reversed_at',now(),'reversed_by',${user.id}::text,
-          'reversal_reason','Quitação da venda fiada desfeita'
-        ),updated_date=now()
-        WHERE ${isReopening} AND market_id=${user.market_id} AND entity='cash_movements'
-          AND id::text=${text(current.data.settlement_cash_movement_id, 64)}
-        RETURNING id
-      ), updated AS (
-        UPDATE nexo.records
-        SET data=data || ${JSON.stringify(fiadoUpdate)}::jsonb ||
-          CASE WHEN ${Boolean(settlesInCash && openSession)} THEN jsonb_build_object(
-            'settlement_cash_session_id',${openSession?.id || null}::text,
-            'settlement_cash_movement_id',(SELECT id::text FROM movement LIMIT 1)
-          ) ELSE jsonb_build_object(
-            'settlement_cash_session_id',NULL,
-            'settlement_cash_movement_id',NULL
-          ) END,
+        SET data=data || ${JSON.stringify(fiadoUpdate)}::jsonb,
           updated_date=now()
         WHERE id=${id} AND market_id=${user.market_id} AND entity='fiado_records'
           AND data->>'status'=${expectedStatus}
+          AND data=${JSON.stringify(current.data)}::jsonb
         RETURNING id,data,created_date,updated_date
+      ), movement AS (
+        INSERT INTO nexo.records(market_id,entity,data)
+        SELECT ${user.market_id},'cash_movements',${JSON.stringify(cashMovementPayload)}::jsonb
+        FROM updated WHERE ${Boolean(receiving && openSession)}
+        RETURNING id
+      ), reversed_movement AS (
+        UPDATE nexo.records SET data=data || jsonb_build_object(
+          'status','estornado','reversed_at',now(),'reversed_by',${user.id}::text
+        ),updated_date=now()
+        WHERE ${isReopening} AND market_id=${user.market_id} AND entity='cash_movements'
+          AND (id::text=${text(current.data.settlement_cash_movement_id, 64)}
+            OR data->>'fiado_settlement_id'=${lastPayment?.id || ''})
+          AND EXISTS(SELECT 1 FROM updated)
+        RETURNING id
+      ), sale_updated AS (
+        UPDATE nexo.records SET data=data || jsonb_build_object(
+          'status',${isReopening || remaining > 0 ? 'pendente' : 'concluida'}::text,
+          'outstanding_amount',${remaining}::numeric,
+          'paid_amount',COALESCE((SELECT sum((allocation->>'amount')::numeric) FROM jsonb_array_elements(COALESCE(data->'payments','[]'::jsonb)) allocation WHERE allocation->>'method'<>'fiado'),0) + ${fiadoUpdate.payment_history.filter(item => item.status !== 'estornado').reduce((sum, item) => sum + Number(item.amount), 0)}::numeric,
+          'payment_history',CASE WHEN ${isReopening} THEN COALESCE((SELECT jsonb_agg(CASE WHEN entry->>'id'=${lastPayment?.id || ''} THEN entry || '{"status":"estornado"}'::jsonb ELSE entry END) FROM jsonb_array_elements(COALESCE(data->'payment_history','[]'::jsonb)) entry),'[]'::jsonb) ELSE COALESCE(data->'payment_history','[]'::jsonb) || ${JSON.stringify(receiving ? [payment] : [])}::jsonb END,
+          'settlement_cash_session_id',${remaining === 0 ? openSession?.id || null : null}::text,
+          'settled_by_id',${remaining === 0 ? user.id : null}::text,
+          'settled_at',${remaining === 0 ? settlementAt : null}::text
+        ),updated_date=now()
+        WHERE market_id=${user.market_id} AND entity='sales' AND id::text=${current.data.sale_id || ''}
+          AND ${receiving || isReopening} AND EXISTS(SELECT 1 FROM updated)
+        RETURNING id
       ), audit AS (
         INSERT INTO nexo.records(market_id,entity,data)
         SELECT ${user.market_id},'general_audits',jsonb_build_object(
@@ -591,9 +600,9 @@ export async function handleEntityRequest(
           'user_id',${user.id}::uuid,'user_name',${user.full_name || user.email}::text,
           'description',${actionDescription}::text,'details',jsonb_build_object(
             'previous_status',${current.data.status || null}::text,
-            'status',updated.data->>'status','total_amount',updated.data->'total_amount',
-            'settlement_method',updated.data->'settlement_method',
-            'cash_session_id',updated.data->'settlement_cash_session_id'
+            'status',updated.data->>'status','amount',${amount}::numeric,
+            'settlement_method',${req.body.settlement_method || null}::text,
+            'cash_session_id',${openSession?.id || null}::text
           )
         ) FROM updated
       )

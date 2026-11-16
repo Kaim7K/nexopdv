@@ -1,3 +1,4 @@
+import { fiadoPayments } from './fiado-payments.js';
 import { catalogPlan } from '../src/lib/plan-catalog.js';
 import { AppError } from "./errors.js";
 import {
@@ -323,8 +324,8 @@ export async function loadDashboard(sql, marketId, query) {
     goals,
     allSalePayments,
   ] = await Promise.all([
-    sql`SELECT id,data,created_date FROM nexo.records WHERE market_id=${marketId} AND entity='sales' AND created_date>=${range.from}::date AND created_date<${range.toExclusive}::date AND data->>'status'='concluida'`,
-    sql`SELECT id,data,created_date FROM nexo.records WHERE market_id=${marketId} AND entity='sales' AND created_date>=${previousFrom}::date AND created_date<${addDays(previousTo, 1)}::date AND data->>'status'='concluida'`,
+    sql`SELECT id,data,created_date FROM nexo.records WHERE market_id=${marketId} AND entity='sales' AND created_date>=${range.from}::date AND created_date<${range.toExclusive}::date AND data->>'status' IN ('concluida','pendente')`,
+    sql`SELECT id,data,created_date FROM nexo.records WHERE market_id=${marketId} AND entity='sales' AND created_date>=${previousFrom}::date AND created_date<${addDays(previousTo, 1)}::date AND data->>'status' IN ('concluida','pendente')`,
     sql`SELECT transaction.*,category.name AS category_name,supplier.name AS supplier_name,account.name AS account_name,transfer_account.name AS transfer_account_name FROM nexo.finance_transactions transaction LEFT JOIN nexo.finance_categories category ON category.id=transaction.category_id LEFT JOIN nexo.finance_suppliers supplier ON supplier.id=transaction.supplier_id LEFT JOIN nexo.finance_accounts account ON account.id=transaction.account_id LEFT JOIN nexo.finance_accounts transfer_account ON transfer_account.id=transaction.transfer_account_id WHERE transaction.market_id=${marketId}`,
     sql`SELECT payment.* FROM nexo.finance_payments payment WHERE payment.market_id=${marketId} AND payment.paid_at>=${previousFrom}::date AND payment.paid_at<${range.toExclusive}::date`,
     sql`SELECT id,data FROM nexo.records WHERE market_id=${marketId} AND entity='products'`,
@@ -347,7 +348,7 @@ export async function loadDashboard(sql, marketId, query) {
         FROM nexo.records sale,
           jsonb_array_elements(COALESCE(sale.data->'payments','[]'::jsonb)) payment
         WHERE sale.market_id=${marketId} AND sale.entity='sales'
-          AND sale.data->>'status'='concluida' AND payment->>'method'<>'fiado'
+          AND sale.data->>'status' IN ('concluida','pendente') AND payment->>'method'<>'fiado'
         GROUP BY sale.id,payment->>'method',sale.data->>'change_amount',
           (sale.data ? 'tendered_amount')
       ) sale_receipts
@@ -370,12 +371,10 @@ export async function loadDashboard(sql, marketId, query) {
   for (const row of fiados) {
     const item = row.data || {};
     if (item.status === "pendente")
-      fiadoPending += Number(item.total_amount || 0);
-    if (item.status === "quitado" && item.settlement_date) {
-      const day = dateOnly(item.settlement_date);
-      if (day >= range.from && day <= range.to) {
-        fiadoReceived += Number(item.total_amount || 0);
-      }
+      fiadoPending += Number(item.pending_amount ?? item.total_amount ?? 0);
+    for (const payment of fiadoPayments(item)) {
+      const day = dateOnly(payment.created_at);
+      if (day >= range.from && day <= range.to) fiadoReceived += Number(payment.amount || 0);
     }
   }
   const operatingExpenses = currentTransactions.expenses;
@@ -416,13 +415,9 @@ export async function loadDashboard(sql, marketId, query) {
   const automaticReceipts = new Map(
     allSalePayments.map((item) => [item.method, Number(item.amount || 0)]),
   );
-  for (const row of fiados)
-    if (row.data?.status === "quitado" && row.data?.settlement_method)
-      automaticReceipts.set(
-        row.data.settlement_method,
-        (automaticReceipts.get(row.data.settlement_method) || 0) +
-          Number(row.data.total_amount || 0),
-      );
+  for (const row of fiados) for (const payment of fiadoPayments(row.data)) {
+    automaticReceipts.set(payment.method, (automaticReceipts.get(payment.method) || 0) + Number(payment.amount || 0));
+  }
   const accountBalances = accounts.map((account) => {
     let balance = Number(account.opening_balance || 0);
     for (const transaction of transactions) {
@@ -1924,7 +1919,7 @@ export async function loadLedger(sql, marketId, query) {
   const [transactions, sales, fiados] = await Promise.all([
     sql`SELECT transaction.*,category.name AS category_name,account.name AS account_name,COALESCE(actor.full_name,actor.email,'Sistema') AS actor_name FROM nexo.finance_transactions transaction LEFT JOIN nexo.finance_categories category ON category.id=transaction.category_id LEFT JOIN nexo.finance_accounts account ON account.id=transaction.account_id LEFT JOIN nexo.users actor ON actor.id=transaction.created_by WHERE transaction.market_id=${marketId} AND transaction.issue_date>=${range.from}::date AND transaction.issue_date<=${range.to}::date`,
     sql`SELECT id,data,created_date FROM nexo.records WHERE market_id=${marketId} AND entity='sales' AND created_date>=${range.from}::date AND created_date<${range.toExclusive}::date`,
-    sql`SELECT id,data,created_date,updated_date FROM nexo.records WHERE market_id=${marketId} AND entity='fiado_records' AND ((data->>'settlement_date')::timestamptz>=${range.from}::date AND (data->>'settlement_date')::timestamptz<${range.toExclusive}::date)`,
+    sql`SELECT id,data,created_date,updated_date FROM nexo.records WHERE market_id=${marketId} AND entity='fiado_records'`,
   ]);
   const items = transactions.map((item) => ({
     id: item.id,
@@ -1948,8 +1943,8 @@ export async function loadLedger(sql, marketId, query) {
       type: "revenue",
       description: `Venda #${sale.sale_number}`,
       amount: Number(sale.total || 0),
-      realized_amount: Number(sale.paid_amount || 0),
-      status: sale.status === "concluida" ? "paid" : "cancelled",
+      realized_amount: (sale.payments || []).filter(payment => payment.method !== 'fiado').reduce((sum, payment) => sum + Number(payment.amount || 0), 0),
+      status: sale.status === "pendente" ? "pending" : sale.status === "concluida" ? "paid" : "cancelled",
       origin: "sale",
       account: "Conforme forma de pagamento",
       category: "Vendas do PDV",
@@ -1957,22 +1952,14 @@ export async function loadLedger(sql, marketId, query) {
       trace_id: row.id,
     });
   }
-  for (const row of fiados)
-    if (row.data?.status === "quitado")
-      items.push({
-        id: `fiado:${row.id}`,
-        date: row.data.settlement_date,
-        type: "revenue",
-        description: `Recebimento fiado · ${row.data.responsible_name}`,
-        amount: Number(row.data.total_amount || 0),
-        realized_amount: Number(row.data.total_amount || 0),
-        status: "paid",
-        origin: "fiado",
-        account: row.data.settlement_method,
-        category: "Contas a receber",
-        actor: row.data.settled_by_name || "Sistema",
-        trace_id: row.id,
-      });
+  for (const row of fiados) for (const payment of fiadoPayments(row.data)) {
+    const day = dateOnly(payment.created_at);
+    if (day < range.from || day > range.to) continue;
+    items.push({ id: `fiado:${payment.id || row.id}`, date: payment.created_at, type: 'revenue',
+      description: `Recebidos fiados · ${row.data.responsible_name}`, amount: Number(payment.amount),
+      realized_amount: Number(payment.amount), status: 'paid', origin: 'fiado', account: payment.method,
+      category: 'Contas a receber', actor: payment.operator_name || 'Sistema', trace_id: row.id });
+  }
   return {
     range,
     items: items
@@ -2013,8 +2000,8 @@ export async function loadReceivables(sql, marketId, query) {
         item.responsible_name || item.customer_name || "Cliente não informado",
       description: `Venda fiada #${item.sale_number || "—"}`,
       original_amount: Number(item.total_amount || 0),
-      received_amount: 0,
-      remaining_amount: Number(item.total_amount || 0),
+      received_amount: Number(item.total_amount || 0) - Number(item.pending_amount ?? item.total_amount ?? 0),
+      remaining_amount: Number(item.pending_amount ?? item.total_amount ?? 0),
       due_date: item.due_date || null,
       status: item.due_date && item.due_date < today() ? "overdue" : "pending",
       origin: "fiado",

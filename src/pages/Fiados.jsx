@@ -23,6 +23,7 @@ const SETTLEMENT_METHODS = [
   ['pix', 'Pix', QrCode],
   ['debito', 'Débito', CreditCard],
   ['credito', 'Crédito', CreditCard],
+  ['outros', 'Outros', Banknote],
 ];
 
 export default function Fiados() {
@@ -38,6 +39,8 @@ export default function Fiados() {
   const [settledFrom, setSettledFrom] = useState('');
   const [settledTo, setSettledTo] = useState('');
   const [settleFiado, setSettleFiado] = useState(null);
+  const [receiveAmount, setReceiveAmount] = useState('');
+  const [receiveOperation, setReceiveOperation] = useState('');
   const [cancelFiado, setCancelFiado] = useState(null);
   const [settlementSale, setSettlementSale] = useState(null);
   const [settlementSaleLoading, setSettlementSaleLoading] = useState(false);
@@ -72,6 +75,8 @@ export default function Fiados() {
       setSettlementSaleLoading(false);
       return undefined;
     }
+    setReceiveOperation(crypto.randomUUID());
+    setReceiveAmount(String(settleFiado.pending_amount ?? settleFiado.total_amount));
     let active = true;
     setSettlementSale(null);
     setSettlementSaleError('');
@@ -107,7 +112,7 @@ export default function Fiados() {
   );
 
   const totals = useMemo(() => ({
-    pending: filtered.filter(item => item.status === 'pendente').reduce((sum, item) => sum + Number(item.total_amount || 0), 0),
+    pending: filtered.filter(item => item.status === 'pendente').reduce((sum, item) => sum + Number(item.pending_amount ?? item.total_amount ?? 0), 0),
     settled: filtered.filter(item => item.status === 'quitado').reduce((sum, item) => sum + Number(item.total_amount || 0), 0),
     pendingCount: filtered.filter(item => item.status === 'pendente').length,
   }), [filtered]);
@@ -122,16 +127,14 @@ export default function Fiados() {
     try {
       await nexoApi.entities.FiadoRecord.update(settleFiado.id, {
         status: 'quitado',
+        amount: Number(receiveAmount.replace(',', '.')),
+        operation_id: receiveOperation,
         settlement_date: new Date().toISOString(),
         settlement_method: method,
         settled_by_id: user.id,
         settled_by_name: user.full_name || user.email,
       });
-      toast.success(
-        method === 'dinheiro'
-          ? 'Fiado quitado. O recebimento foi enviado ao caixa aberto.'
-          : 'Fiado quitado e recebimento atualizado no Financeiro.',
-      );
+      toast.success('Recebimento registrado no seu caixa.');
       setSettleFiado(null);
       await loadFiados();
     } catch (error) {
@@ -309,12 +312,12 @@ export default function Fiados() {
                     {settled && item.settlement_date && <p className="mt-2 text-xs text-emerald-700 dark:text-emerald-300">Quitado em {formatDateTime(item.settlement_date)} · {item.settlement_method || 'forma não informada'}</p>}
                   </div>
                   <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end">
-                    <strong className="text-base font-black tabular-nums sm:text-lg">{formatCurrency(item.total_amount)}</strong>
+                    <strong className="text-base font-black tabular-nums sm:text-lg">{formatCurrency(pending ? item.pending_amount ?? item.total_amount : item.total_amount)}</strong>
                     <div className="flex gap-2">
-                      {pending && canManage(item) && (
+                      {pending && (
                         <>
-                          <button type="button" onClick={() => setSettleFiado(item)} className="min-h-9 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700">Quitar</button>
-                          <button type="button" onClick={() => setCancelFiado(item)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-destructive/30 px-2.5 text-xs font-bold text-destructive hover:bg-destructive/10" aria-label={`Cancelar fiado de ${item.responsible_name}`}><Ban className="h-3.5 w-3.5" /> Cancelar</button>
+                          <button type="button" onClick={() => setSettleFiado(item)} className="min-h-9 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700">Receber</button>
+                          {canManage(item) && <button type="button" onClick={() => setCancelFiado(item)} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-destructive/30 px-2.5 text-xs font-bold text-destructive hover:bg-destructive/10" aria-label={`Cancelar fiado de ${item.responsible_name}`}><Ban className="h-3.5 w-3.5" /> Cancelar</button>}
                         </>
                       )}
                       {settled && isGerente && (
@@ -345,7 +348,7 @@ export default function Fiados() {
       {settleFiado && (
         <div className="modal-overlay" onMouseDown={event => event.target === event.currentTarget && !processing && setSettleFiado(null)} role="presentation">
           <div ref={debtModalRef} tabIndex={-1} className="modal-panel sm:max-w-md" role="dialog" aria-modal="true" aria-labelledby="settle-title">
-            <ModalHeader id="settle-title" title="Quitar fiado" subtitle={`${settleFiado.responsible_name} · ${formatCurrency(settleFiado.total_amount)}`} onClose={() => setSettleFiado(null)} disabled={processing} />
+            <ModalHeader id="settle-title" title="Receber fiado" subtitle={`${settleFiado.responsible_name} · ${formatCurrency(settleFiado.total_amount)}`} onClose={() => setSettleFiado(null)} disabled={processing} />
             <div className="modal-body space-y-3">
             <section className="rounded-lg border border-border/80 bg-muted/10 p-3">
               <div className="flex items-center justify-between gap-3">
@@ -391,6 +394,13 @@ export default function Fiados() {
                 </div>
               )}
             </section>
+            <label className="block text-sm font-semibold">Valor a receber
+              <input aria-label="Valor a receber" type="number" min="0.01" step="0.01" max={settleFiado.pending_amount ?? settleFiado.total_amount} value={receiveAmount} onChange={event => setReceiveAmount(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-border bg-background px-3" />
+            </label>
+            <p className="text-sm">Saldo pendente: {formatCurrency(settleFiado.pending_amount ?? settleFiado.total_amount)}</p>
+            {(settlementSale?.payment_history || []).map((payment, index) => <div key={payment.id || index} className="rounded-lg border border-border p-2 text-xs">
+              {formatCurrency(payment.amount)} · {payment.method} · {payment.operator_name} · {formatDateTime(payment.created_at)}<br />Caixa: {payment.cash_session_id || 'Não informado'} · {payment.status === 'estornado' ? 'Estornado' : 'Recebido'}
+            </div>)}
             <p className="text-sm font-semibold">Selecione a forma de recebimento:</p>
             <div className="grid grid-cols-2 gap-2">
               {SETTLEMENT_METHODS.map(([method, label, Icon]) => <button key={method} type="button" disabled={processing} onClick={() => handleSettle(method)} className={`modal-button border disabled:opacity-50 ${getPaymentVisual(method).badge}`}><Icon className="h-4 w-4" />{label}</button>)}

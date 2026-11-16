@@ -165,7 +165,7 @@ export function SaleActions({
         )}
         {mobile && 'Imprimir'}
       </button>
-      {sale.status === 'concluida' && canCancel && (
+      {['concluida', 'pendente'].includes(sale.status) && canCancel && (
         <button
           type="button"
           onClick={onCancel}
@@ -202,9 +202,9 @@ export function SaleActions({
 function LegacySaleStatus({ sale }) {
   return (
     <span
-      className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${sale.status === 'concluida' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-red-500/10 text-red-700 dark:text-red-300'}`}
+      className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${sale.status === 'pendente' ? 'bg-orange-500/10 text-orange-700' : sale.status === 'concluida' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-red-500/10 text-red-700 dark:text-red-300'}`}
     >
-      {sale.status === 'concluida' ? 'Concluída' : 'Cancelada'}
+      {sale.status === 'pendente' ? 'Pendente' : sale.status === 'concluida' ? 'Concluída' : 'Cancelada'}
     </span>
   );
 }
@@ -360,10 +360,11 @@ export function SaleDetailModal({
             />
             <Info
               label="Status"
-              value={sale.status === 'concluida' ? 'Concluída' : 'Cancelada'}
+              value={sale.status === 'pendente' ? 'Pendente' : sale.status === 'concluida' ? 'Concluída' : 'Cancelada'}
             />
             <Info label="Pagamento" value={paymentNames(sale)} />
           </div>
+          {(sale.payment_history || []).length > 0 && <section className="space-y-2"><h3 className="font-bold">Histórico de pagamentos</h3>{sale.payment_history.map((payment, index) => <div key={payment.id || index} className="rounded-lg border border-border p-2 text-xs">{formatCurrency(payment.amount)} · {getPaymentLabel(payment.method)} · {payment.operator_name} · {formatDateTime(payment.created_at)}<br />Caixa: {payment.cash_session_id || 'Não informado'} · {payment.status === 'estornado' ? 'Estornado' : 'Recebido'}</div>)}</section>}
           {sale.observation && (
             <Info label="Observação" value={sale.observation} />
           )}
@@ -435,7 +436,7 @@ function visualInfoValue(label, value) {
   const raw = String(value || '');
   if (label === 'Status') {
     const text = raw.toLowerCase();
-    const status = text.includes('cancel') ? 'cancelada' : 'concluida';
+    const status = text.includes('pendente') ? 'pendente' : text.includes('cancel') ? 'cancelada' : 'concluida';
     return <StatusBadge status={status} />;
   }
   if (label === 'Pagamento') {

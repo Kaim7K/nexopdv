@@ -381,7 +381,8 @@ export async function handleCashRequest(
         });
       const [linkedSales] = await sql`
         SELECT count(*)::int AS count FROM nexo.records
-        WHERE market_id=${user.market_id} AND entity='sales'
+        WHERE market_id=${user.market_id}
+          AND (entity='sales' OR (entity='cash_movements' AND data->>'origin'='fiado'))
           AND data->>'cash_session_id'=${session.id}
       `;
       if (Number(linkedSales?.count || 0) > 0)

@@ -128,7 +128,7 @@ export function getSalePaymentAllocations(sale = {}) {
 }
 
 export function summarizeSales(sales = []) {
-  const completed = sales.filter((sale) => sale.status === 'concluida');
+  const completed = sales.filter((sale) => ['concluida', 'pendente'].includes(sale.status));
   const cancelled = sales.filter((sale) => sale.status === 'cancelada');
   const paymentCents = new Map();
   let totalCents = 0;
@@ -137,7 +137,7 @@ export function summarizeSales(sales = []) {
 
   for (const sale of completed) {
     const saleTotalCents = toCents(sale.total);
-    totalCents += saleTotalCents;
+    totalCents += getSalePaymentAllocations(sale).filter(payment => payment.method !== 'fiado').reduce((sum, payment) => sum + toCents(payment.amount), 0);
     discountCents += Math.max(0, toCents(sale.subtotal ?? sale.total) - saleTotalCents);
     items += Array.isArray(sale.items)
       ? sale.items.reduce(
@@ -148,6 +148,7 @@ export function summarizeSales(sales = []) {
       : 0;
 
     for (const payment of getSalePaymentAllocations(sale)) {
+      if (payment.method === 'fiado') continue;
       paymentCents.set(
         payment.method,
         (paymentCents.get(payment.method) || 0) + toCents(payment.amount),
@@ -158,7 +159,7 @@ export function summarizeSales(sales = []) {
   return {
     total: fromCents(totalCents),
     discounts: fromCents(discountCents),
-    sales_count: completed.length,
+    sales_count: completed.filter(sale => sale.status === 'concluida').length,
     cancelled_count: cancelled.length,
     average_ticket: completed.length ? fromCents(Math.round(totalCents / completed.length)) : 0,
     items_count: roundMoney(items),
@@ -173,7 +174,7 @@ export function buildCashSessionSummary(session, sales = [], movements = []) {
     (movement) => !CANCELLED_MOVEMENT_STATUSES.has(movement.status),
   );
   const entriesCents = activeMovements
-    .filter((movement) => movement.type === 'entrada')
+    .filter((movement) => movement.type === 'entrada' && (!movement.payment_method || movement.payment_method === 'dinheiro'))
     .reduce((sum, movement) => sum + toCents(movement.amount), 0);
   const withdrawalCents = activeMovements
     .filter((movement) => movement.type === 'retirada')
@@ -191,6 +192,8 @@ export function buildCashSessionSummary(session, sales = [], movements = []) {
 
   return {
     ...salesSummary,
+    fiado_sales: roundMoney(sales.filter(sale => sale.status !== 'cancelada').flatMap(sale => getSalePaymentAllocations(sale)).filter(payment => payment.method === 'fiado').reduce((sum, payment) => sum + payment.amount, 0)),
+    fiado_received: roundMoney(activeMovements.filter(movement => movement.origin === 'fiado' && movement.type === 'entrada').reduce((sum, movement) => sum + Number(movement.amount || 0), 0)),
     opening_amount: fromCents(openingCents),
     cash_sales: fromCents(cashSalesCents),
     entries: fromCents(entriesCents),

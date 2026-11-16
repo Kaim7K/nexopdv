@@ -380,7 +380,7 @@ export default function Vendas() {
           ...(search ? [{ key: 'search', label: 'Busca: ' + search, onRemove: () => { setSearch(''); setPage(1); } }] : []),
           ...(canSeeTeam && reportSeller ? [{ key: 'seller', label: sellers.find((seller) => seller.id === reportSeller)?.name || 'Vendedor selecionado', onRemove: () => { setReportSeller(''); setPage(1); } }] : []),
           ...(reportPayment ? [{ key: 'payment', label: PAYMENT_METHODS.find((payment) => payment.method === reportPayment)?.label || reportPayment, onRemove: () => { setReportPayment(''); setPage(1); } }] : []),
-          ...(filterStatus ? [{ key: 'status', label: filterStatus === 'concluida' ? 'Concluídas' : 'Canceladas', onRemove: () => { setFilterStatus(''); setPage(1); } }] : []),
+          ...(filterStatus ? [{ key: 'status', label: filterStatus === 'pendente' ? 'Pendentes' : filterStatus === 'concluida' ? 'Concluídas' : 'Canceladas', onRemove: () => { setFilterStatus(''); setPage(1); } }] : []),
           ...(reportStart !== '00:00' || reportEnd !== '23:59' ? [{ key: 'time', label: reportStart + ' – ' + reportEnd, onRemove: () => { setReportStart('00:00'); setReportEnd('23:59'); setPage(1); } }] : []),
         ]}
         onClear={clearFilters}
@@ -388,7 +388,7 @@ export default function Vendas() {
       >
         {canSeeTeam && <FilterField label="Vendedor" icon={Users}><select aria-label="Filtrar por vendedor" value={reportSeller} onChange={(event) => { setReportSeller(event.target.value); setPage(1); }}><option value="">Todos os vendedores</option>{sellers.map((seller) => <option key={seller.id} value={seller.id}>{seller.name}</option>)}</select></FilterField>}
         <FilterField label="Pagamento" icon={CreditCard}><select aria-label="Filtrar por pagamento" value={reportPayment} onChange={(event) => { setReportPayment(event.target.value); setPage(1); }}><option value="">Todos os pagamentos</option>{PAYMENT_METHODS.map((payment) => <option key={payment.method} value={payment.method}>{payment.label}</option>)}</select></FilterField>
-        <FilterField label="Status" icon={CircleDot}><select aria-label="Filtrar por status" value={filterStatus} onChange={(event) => { setFilterStatus(event.target.value); setPage(1); }}><option value="">Todos os status</option><option value="concluida">Concluídas</option><option value="cancelada">Canceladas</option></select></FilterField>
+        <FilterField label="Status" icon={CircleDot}><select aria-label="Filtrar por status" value={filterStatus} onChange={(event) => { setFilterStatus(event.target.value); setPage(1); }}><option value="">Todos os status</option><option value="concluida">Concluídas</option><option value="pendente">Pendentes</option><option value="cancelada">Canceladas</option></select></FilterField>
         <div className="history-filter-hours">
           <FilterField label="Hora inicial" icon={Clock3}><input aria-label="Horário inicial" type="time" value={reportStart} onChange={(event) => { setReportStart(event.target.value); setPage(1); }} /></FilterField>
           <FilterField label="Hora final" icon={Clock3}><input aria-label="Horário final" type="time" value={reportEnd} onChange={(event) => { setReportEnd(event.target.value); setPage(1); }} /></FilterField>

@@ -547,7 +547,7 @@ function GenericMovementList({ items }) {
             className={`text-base tabular-nums ${item.type === 'revenue' ? 'text-emerald-600' : 'text-destructive'}`}
           >
             {item.type === 'revenue' ? '+' : 'âˆ’'}{' '}
-            {formatCurrency(item.realized_amount || item.amount)}
+            {formatCurrency(item.realized_amount ?? item.amount)}
           </strong>
         </article>
       ))}

@@ -597,6 +597,51 @@ function entityApi(name) {
         const items = collection(db, name);
         const index = items.findIndex((item) => item.id === itemId);
         if (index < 0) throw new Error('Registro não encontrado.');
+        if (name === 'FiadoRecord') {
+          const current = items[index];
+          const user = currentMockUser(db);
+          const history = current.payment_history || [];
+          if (data.operation_id && history.some(payment => payment.operation_id === data.operation_id)) return current;
+          if (data.status === 'pendente' && current.status === 'quitado') {
+            if (!['admin', 'gerente'].includes(user.role)) throw new Error('Sem permissão para reabrir fiados.');
+            const last = [...history].reverse().find(payment => payment.status !== 'estornado');
+            const remaining = round(Number(current.pending_amount || 0) + Number(last?.amount ?? current.total_amount));
+            items[index] = { ...current, status: 'pendente', pending_amount: remaining,
+              settlement_date: null, settlement_method: null, settled_by_id: null, settled_by_name: null,
+              payment_history: history.map(payment => payment.id === last?.id ? { ...payment, status: 'estornado' } : payment) };
+            db.cashMovements.forEach(movement => {
+              if (last && movement.fiado_settlement_id === last.id) movement.status = 'estornado';
+            });
+            const sale = db.sales.find(sale => sale.id === current.sale_id);
+            if (sale) Object.assign(sale, { status: 'pendente', outstanding_amount: remaining,
+              paid_amount: round(Math.max(0, Number(sale.paid_amount || 0) - Number(last?.amount || 0))),
+              settlement_cash_session_id: null, settled_by_id: null,
+              payment_history: (sale.payment_history || []).map(payment => payment.id === last?.id ? { ...payment, status: 'estornado' } : payment) });
+            return items[index];
+          }
+          if (data.status === 'quitado') {
+            if (current.status !== 'pendente') throw new Error('Somente fiados pendentes podem receber pagamentos.');
+            const pending = round(current.pending_amount ?? current.total_amount);
+            const amount = round(data.amount ?? pending);
+            if (!Number.isFinite(amount) || amount <= 0 || amount > pending) throw new Error('Valor de recebimento inválido.');
+            const cash = db.cashSessions.find(session => session.status === 'aberto' && session.seller_id === user.id);
+            if (!cash) throw new Error('Abra seu caixa para registrar o recebimento.');
+            const payment = { id: id('receipt'), operation_id: data.operation_id, amount, method: data.settlement_method,
+              operator_id: user.id, operator_name: user.full_name, cash_session_id: cash.id, created_at: nowIso(), status: 'ativo', origin: 'fiado' };
+            const remaining = round(pending - amount);
+            items[index] = { ...current, pending_amount: remaining, status: remaining ? 'pendente' : 'quitado',
+              payment_history: [...history, payment], settlement_date: remaining ? null : payment.created_at,
+              settlement_method: remaining ? null : payment.method, settled_by_id: remaining ? null : user.id,
+              settled_by_name: remaining ? null : user.full_name };
+            db.cashMovements.push({ ...payment, id: id('movement'), type: 'entrada', payment_method: payment.method,
+              sale_id: current.sale_id, sale_number: current.sale_number, fiado_settlement_id: payment.id, note: 'Recebidos fiados' });
+            const sale = db.sales.find(sale => sale.id === current.sale_id);
+            if (sale) Object.assign(sale, { status: remaining ? 'pendente' : 'concluida', outstanding_amount: remaining,
+              paid_amount: round(Number(sale.paid_amount || 0) + amount), payment_history: [...(sale.payment_history || []), payment],
+              settlement_cash_session_id: remaining ? null : cash.id, settled_by_id: remaining ? null : user.id });
+            return items[index];
+          }
+        }
         if (name === 'Product' && (data.name !== undefined || data.barcode !== undefined)) assertMockProductAvailable({ ...items[index], ...data }, items, itemId);
         items[index] = { ...items[index], ...data, updated_date: nowIso() };
         return items[index];
@@ -636,7 +681,7 @@ function summarizeSales(sales) {
 }
 
 function cashSummary(db, session) {
-  const sales = completedSales(db).filter(
+  const sales = db.sales.filter(
     (sale) => sale.cash_session_id === session.id,
   );
   const movements = db.cashMovements.filter((item) => item.cash_session_id === session.id);
@@ -1131,7 +1176,8 @@ export const mockNexoApi = {
           sale_number: number,
           seller_id: user.id,
           seller_name: user.full_name,
-          status: 'concluida',
+          status: isFiado ? 'pendente' : 'concluida',
+          payment_history: allocation.payments.filter(payment => payment.method !== 'fiado').map(payment => ({ ...payment, operator_id: user.id, operator_name: user.full_name, cash_session_id: currentCash?.id, created_at: nowIso(), status: 'ativo', origin: 'venda' })),
           type: isFiado ? 'fiado' : 'normal',
           sale_type: isFiado ? 'fiado' : 'normal',
           payment_method: paymentMethod,
@@ -1168,6 +1214,9 @@ export const mockNexoApi = {
             sale_number: sale.sale_number,
             responsible_name: sale.customer_name || 'Cliente fiado',
             amount: allocation.outstandingAmount,
+            total_amount: allocation.outstandingAmount,
+            seller_id: user.id,
+            seller_name: user.full_name,
             paid_amount: 0,
             pending_amount: allocation.outstandingAmount,
             status: 'pendente',

@@ -5,7 +5,7 @@ export function cashReviewFingerprint(session, summary) {
     opened_at: session.opened_at,
     closed_at: session.closed_at,
     financial_operation_id: session.financial_operation_id || null,
-    amounts: [session.opening_amount, session.closing_amount, session.closing_entry, session.closing_expense, summary.total, summary.sales_count, summary.entries, summary.withdrawals, summary.expected_cash].map(value => value == null ? null : Number(value)),
+    amounts: [session.opening_amount, session.closing_amount, session.closing_entry, session.closing_expense, summary.total, summary.sales_count, summary.entries, summary.withdrawals, summary.expected_cash, summary.fiado_sales, summary.fiado_received].map(value => value == null ? null : Number(value)),
     payments: Object.entries(summary.payments || {}).sort(([a], [b]) => a.localeCompare(b)),
   });
 }

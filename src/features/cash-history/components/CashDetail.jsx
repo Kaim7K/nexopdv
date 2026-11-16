@@ -561,6 +561,11 @@ export default function CashDetail({
                 </dl>
               </section>
 
+              <div className="flex flex-wrap gap-4 rounded-lg border border-border p-3 text-sm">
+                <span>Vendas fiadas: <strong>{formatCurrency(summary.fiado_sales || 0)}</strong></span>
+                <span>Recebidos fiados: <strong>{formatCurrency(summary.fiado_received || 0)}</strong></span>
+              </div>
+
               <section className="cash-reconciliation" data-situation={!hasDifference ? 'balanced' : cashDifference > 0 ? 'surplus' : 'shortage'}>
                 <header className="cash-reconciliation-heading">
                   <h3 className="flex items-center gap-2"><Banknote className="h-4 w-4 text-accent" />Conferência do dinheiro</h3>

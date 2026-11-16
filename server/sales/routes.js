@@ -42,7 +42,7 @@ if (path[0] === 'sales' && path[1] === 'list' && req.method === 'GET') {
     FROM nexo.records
     WHERE market_id=${user.market_id}
       AND entity='sales'
-      AND data->>'status'=ANY(ARRAY['concluida','cancelada'])
+      AND data->>'status'=ANY(ARRAY['concluida','pendente','cancelada'])
       AND COALESCE((data->>'archived')::boolean,false)=false
       AND (${from === null} OR created_date >= ${from})
       AND (${to === null} OR created_date < ${to})
@@ -67,7 +67,7 @@ if (path[0] === 'sales' && path[1] === 'list' && req.method === 'GET') {
     FROM nexo.records
     WHERE market_id=${user.market_id}
       AND entity='sales'
-      AND data->>'status'=ANY(ARRAY['concluida','cancelada'])
+      AND data->>'status'=ANY(ARRAY['concluida','pendente','cancelada'])
       AND COALESCE((data->>'archived')::boolean,false)=false
       AND (${from === null} OR created_date >= ${from})
       AND (${to === null} OR created_date < ${to})
@@ -138,7 +138,7 @@ if (
     FROM nexo.records
     WHERE market_id=${user.market_id}
       AND entity='sales'
-      AND data->>'status'='concluida'
+      AND data->>'status' IN ('concluida','pendente')
       AND COALESCE((data->>'archived')::boolean,false)=false
       AND EXISTS (
         SELECT 1
@@ -190,7 +190,7 @@ if (path[0] === 'sales' && path[1] === 'report' && req.method === 'GET') {
   `;
   let sales = rows
     .map(recordFromRow)
-    .filter((sale) => ['concluida', 'cancelada'].includes(sale.status));
+    .filter((sale) => ['concluida', 'pendente', 'cancelada'].includes(sale.status));
   const payment = text(req.query.payment, 40);
   if (payment)
     sales = sales.filter((sale) =>
@@ -388,7 +388,8 @@ if (path[0] === 'sales' && path[1] === 'complete' && req.method === 'POST') {
     seller_id: user.id,
     seller_name: user.full_name || user.email,
     cash_session_id: openCashSession?.id || null,
-    status: 'concluida',
+    status: isFiado ? 'pendente' : 'concluida',
+    payment_history: normalizedPayments.filter(payment => payment.method !== 'fiado').map(payment => ({ ...payment, operator_id: user.id, operator_name: user.full_name || user.email, cash_session_id: openCashSession?.id || null, created_at: new Date().toISOString(), origin: 'venda', status: 'ativo' })),
     items,
     payments: normalizedPayments,
     subtotal,
@@ -414,11 +415,11 @@ if (path[0] === 'sales' && path[1] === 'complete' && req.method === 'POST') {
     status: 'pendente',
   };
   const auditPayload = {
-    action_type: 'venda_concluida',
+    action_type: isFiado ? 'venda_fiada_registrada' : 'venda_concluida',
     entity_type: 'sale',
     user_id: user.id,
     user_name: user.full_name || user.email,
-    description: 'Venda concluída',
+    description: isFiado ? 'Venda fiada pendente' : 'Venda concluída',
     details: {
       total,
       items: items.length,
@@ -473,7 +474,7 @@ if (path[0] === 'sales' && path[1] === 'complete' && req.method === 'POST') {
       INSERT INTO nexo.records(market_id, entity, data)
       SELECT ${user.market_id}, 'general_audits', ${JSON.stringify(auditPayload)}::jsonb || jsonb_build_object(
         'entity_id', sale.id,
-        'description', 'Venda #' || (sale.data->>'sale_number') || ' concluída'
+        'description', 'Venda #' || (sale.data->>'sale_number') || ${isFiado ? ' fiada pendente' : ' concluída'}::text
       )
       FROM sale
       RETURNING id
@@ -524,7 +525,7 @@ if (path[0] === 'sales' && path[2] === 'cancel' && req.method === 'POST') {
     return send(res, 404, {
       message: 'Venda não encontrada ou sem permissão para cancelar.',
     });
-  if (current.status !== 'concluida')
+  if (!['concluida', 'pendente'].includes(current.status))
     return send(res, 409, {
       message: 'A venda já foi cancelada ou não pode mais ser alterada.',
     });
@@ -579,7 +580,7 @@ if (path[0] === 'sales' && path[2] === 'cancel' && req.method === 'POST') {
       WHERE id=${saleId}
         AND market_id=${user.market_id}
         AND entity='sales'
-        AND data->>'status'='concluida'
+        AND data->>'status' IN ('concluida','pendente')
       RETURNING id,data,created_date,updated_date
     `,
     tx`
@@ -596,7 +597,7 @@ if (path[0] === 'sales' && path[2] === 'cancel' && req.method === 'POST') {
           FROM nexo.records previous_sale
           WHERE previous_sale.market_id=${user.market_id}
             AND previous_sale.entity='sales'
-            AND previous_sale.data->>'status'='concluida'
+            AND previous_sale.data->>'status' IN ('concluida','pendente')
             AND EXISTS (
               SELECT 1
               FROM jsonb_array_elements(COALESCE(previous_sale.data->'items','[]'::jsonb)) previous_item
@@ -625,7 +626,10 @@ if (path[0] === 'sales' && path[2] === 'cancel' && req.method === 'POST') {
         settled_by_id: user.id,
         settled_by_name: user.full_name || user.email,
         cancelled_at: cancelledAt,
-      })}::jsonb,
+      })}::jsonb || jsonb_build_object('payment_history',COALESCE((
+        SELECT jsonb_agg(payment || '{"status":"estornado"}'::jsonb)
+        FROM jsonb_array_elements(COALESCE(fiado.data->'payment_history','[]'::jsonb)) payment
+      ),'[]'::jsonb)),
       updated_date=now()
       WHERE fiado.market_id=${user.market_id}
         AND fiado.entity='fiado_records'
@@ -646,14 +650,14 @@ if (path[0] === 'sales' && path[2] === 'cancel' && req.method === 'POST') {
       ),updated_date=now()
       WHERE movement.market_id=${user.market_id}
         AND movement.entity='cash_movements'
-        AND movement.id IN (
+        AND ((movement.data->>'sale_id'=${saleId} AND movement.data->>'origin'='fiado') OR movement.id IN (
           SELECT NULLIF(fiado.data->>'settlement_cash_movement_id','')::uuid
           FROM nexo.records fiado
           WHERE fiado.market_id=${user.market_id}
             AND fiado.entity='fiado_records'
             AND fiado.data->>'sale_id'=${saleId}
             AND COALESCE(fiado.data->>'settlement_cash_movement_id','')<>''
-        )
+        ))
         AND EXISTS (
           SELECT 1 FROM nexo.records cancelled_sale
           WHERE cancelled_sale.id=${saleId}

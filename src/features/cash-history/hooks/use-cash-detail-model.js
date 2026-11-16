@@ -44,7 +44,7 @@ function calculateAmounts(session, summary) {
 function normalizeMovement(item, session) {
   const originTitles = {
     compra: `Compra #${item.purchase_number || 'sem número'}`,
-    fiado: `Recebimento do fiado #${item.sale_number || 'sem número'}`,
+    fiado: `Recebidos fiados · #${item.sale_number || 'sem número'}`,
   };
   return {
     id: item.id,
@@ -54,7 +54,7 @@ function normalizeMovement(item, session) {
       originTitles[item.origin] ||
       item.note ||
       (item.type === 'entrada' ? 'Entrada no caixa' : 'Retirada do caixa'),
-    note: item.note || 'Sem observação',
+    note: [item.note, item.payment_method].filter(Boolean).join(' · ') || 'Sem observação',
     origin: item.origin || 'manual',
     operator: item.operator_name || session.seller_name || 'Não informado',
     date: item.created_at || item.created_date,
