@@ -604,7 +604,7 @@ function entityApi(name) {
           if (data.operation_id && history.some(payment => payment.operation_id === data.operation_id)) return current;
           if (data.status === 'pendente' && current.status === 'quitado') {
             if (!['admin', 'gerente'].includes(user.role)) throw new Error('Sem permissão para reabrir fiados.');
-            const last = [...history].reverse().find(payment => payment.status !== 'estornado');
+            const last = history.findLast(payment => payment.status !== 'estornado');
             const remaining = round(Number(current.pending_amount || 0) + Number(last?.amount ?? current.total_amount));
             items[index] = { ...current, status: 'pendente', pending_amount: remaining,
               settlement_date: null, settlement_method: null, settled_by_id: null, settled_by_name: null,
@@ -916,7 +916,10 @@ export const mockNexoApi = {
   stockAlerts: {
     settings: () => withDb((db) => db.stockAlerts),
     updateSettings: (settings) => withDb((db) => (db.stockAlerts = { ...db.stockAlerts, ...settings })),
-    preview: () => withDb((db) => ({ products: db.products.filter((product) => Number(product.quantity || 0) <= 3), count: db.products.filter((product) => Number(product.quantity || 0) <= 3).length })),
+    preview: () => withDb((db) => {
+      const products = db.products.filter(product => Number(product.quantity || 0) <= 3);
+      return { products, count: products.length };
+    }),
     addRecipient: (data) => withDb((db) => {
       const recipient = { id: id('rcp'), active: true, ...data };
       db.stockAlerts.recipients.push(recipient);
@@ -1194,7 +1197,7 @@ export const mockNexoApi = {
           change_amount: allocation.changeAmount,
           client_operation_id: data.client_operation_id,
           cash_session_id: currentCash?.id,
-          customer_name: data.customer_name || data.customerName || '',
+          customer_name: data.fiado?.responsible_name || data.customer_name || data.customerName || '',
           created_date: nowIso(),
           updated_date: nowIso(),
         };
@@ -1213,6 +1216,8 @@ export const mockNexoApi = {
             sale_id: sale.id,
             sale_number: sale.sale_number,
             responsible_name: sale.customer_name || 'Cliente fiado',
+            phone: data.fiado?.phone || '',
+            observation: data.fiado?.observation || '',
             amount: allocation.outstandingAmount,
             total_amount: allocation.outstandingAmount,
             seller_id: user.id,

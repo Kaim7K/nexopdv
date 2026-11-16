@@ -28,7 +28,7 @@ import {
 } from "@/components/common/PageState";
 import PaginationControls from "@/components/common/PaginationControls";
 import { StatusBadge } from "@/components/common/visualTokens";
-import { formatCurrency } from "@/lib/helpers";
+import { formatCurrency, formatShortDateTime as formatDate } from "@/lib/helpers";
 import { cashClosingSituation } from "@/lib/cash-history";
 import {
   MetricCard,
@@ -45,13 +45,6 @@ import CashDetail from "@/features/cash-history/components/CashDetail";
 import CashReview from "@/features/cash-history/components/CashReview";
 import UserAvatar from "@/components/common/UserAvatar";
 
-const formatDate = (value) =>
-  value
-    ? new Intl.DateTimeFormat("pt-BR", {
-        dateStyle: "short",
-        timeStyle: "short",
-      }).format(new Date(value))
-    : "-";
 export default function HistoricoCaixas() {
   const requestSequence = useRef(0);
   const { user } = /** @type {any} */ (useOutletContext());

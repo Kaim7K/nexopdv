@@ -3,6 +3,8 @@ import { AlertTriangle, Package, Search, TrendingUp } from 'lucide-react';
 import { formatCurrency } from '@/lib/helpers';
 import { searchProducts } from '@/lib/pdv';
 
+const collator = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
+
 function ProductGrid({ products, onSelect, loading }) {
   const [category, setCategory] = useState('');
   const [localSearch, setLocalSearch] = useState('');
@@ -18,13 +20,9 @@ function ProductGrid({ products, onSelect, loading }) {
     const searchedProducts = deferredSearch
       ? searchProducts(products, deferredSearch, { limit: 300 })
       : products;
-    const filtered = searchedProducts.filter(p => {
-      const matchCat = !category || p.category === category;
-      return matchCat;
-    });
+    const filtered = searchedProducts.filter(p => !category || p.category === category);
 
-    const collator = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
-    const sorted = deferredSearch ? filtered : [...filtered].sort((a, b) => {
+    const sorted = deferredSearch ? filtered : filtered.sort((a, b) => {
       if (sortMode === 'sold_desc') return Number(b.sales_count || 0) - Number(a.sales_count || 0) || collator.compare(String(a.name || ''), String(b.name || ''));
       if (sortMode === 'name_asc') return collator.compare(String(a.name || ''), String(b.name || ''));
       if (sortMode === 'name_desc') return collator.compare(String(b.name || ''), String(a.name || ''));

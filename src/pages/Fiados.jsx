@@ -111,11 +111,15 @@ export default function Fiados() {
     [fiados, deferredSearch, filterStatus, settledFrom, settledTo],
   );
 
-  const totals = useMemo(() => ({
-    pending: filtered.filter(item => item.status === 'pendente').reduce((sum, item) => sum + Number(item.pending_amount ?? item.total_amount ?? 0), 0),
-    settled: filtered.filter(item => item.status === 'quitado').reduce((sum, item) => sum + Number(item.total_amount || 0), 0),
-    pendingCount: filtered.filter(item => item.status === 'pendente').length,
-  }), [filtered]);
+  const totals = useMemo(() => filtered.reduce((totals, item) => {
+    if (item.status === 'pendente') {
+      totals.pending += Number(item.pending_amount ?? item.total_amount ?? 0);
+      totals.pendingCount++;
+    } else if (item.status === 'quitado') {
+      totals.settled += Number(item.total_amount || 0);
+    }
+    return totals;
+  }, { pending: 0, settled: 0, pendingCount: 0 }), [filtered]);
 
   const { page, setPage, pageCount, visibleItems: visibleFiados, pageSize } = usePagination(filtered, 20);
 

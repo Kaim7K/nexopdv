@@ -20,7 +20,7 @@ const noindex = config.headers.find((rule) =>
 const privateHeaderPattern = new RegExp(
   `^/${noindex.source.slice("/:path(".length, -1)}$`,
 );
-for (const route of ["/", "/sitemap.xml", "/landing/pdv-preview.png"])
+for (const route of ["/", "/sitemap.xml", "/landing/product/catalog.png"])
   assert.ok(!privateHeaderPattern.test(route));
 
 const server = await preview({

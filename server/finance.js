@@ -26,14 +26,6 @@ const TRANSACTION_TYPES = new Set([
   "loss",
   "adjustment",
 ]);
-const TRANSACTION_STATUSES = new Set([
-  "pending",
-  "partial",
-  "paid",
-  "overdue",
-  "cancelled",
-  "reversed",
-]);
 const ACCOUNT_TYPES = new Set([
   "cash",
   "bank",

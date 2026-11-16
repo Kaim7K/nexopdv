@@ -509,7 +509,7 @@ export async function handleEntityRequest(
       });
     }
     const receiving = req.body.status === 'quitado';
-    const lastPayment = [...history].reverse().find(payment => payment.status !== 'estornado');
+    const lastPayment = history.findLast(payment => payment.status !== 'estornado');
     const pending = roundMoney(current.data.pending_amount ?? (current.data.status === 'quitado' ? 0 : current.data.total_amount));
     const amount = receiving ? roundMoney(req.body.amount ?? pending) : 0;
     if (receiving && (!Number.isFinite(Number(req.body.amount ?? pending)) || amount <= 0 || amount > pending))

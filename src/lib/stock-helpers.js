@@ -24,8 +24,7 @@ export const TABLE_COLUMN_VISIBILITY = {
   cost_price: 'hidden min-[1800px]:table-cell',
 };
 
-export const tableColumnWidth = (key) =>
-  ({
+const TABLE_COLUMN_WIDTHS = {
     name: 'min-w-[200px]',
     category: 'min-w-[132px]',
     barcode: 'min-w-[124px]',
@@ -36,7 +35,9 @@ export const tableColumnWidth = (key) =>
     unit: 'min-w-[96px]',
     last_sale_at: 'min-w-[124px]',
     status: 'min-w-[96px]',
-  })[key] || 'min-w-[104px]';
+};
+
+export const tableColumnWidth = key => TABLE_COLUMN_WIDTHS[key] || 'min-w-[104px]';
 
 export const normalizeStockValue = (value, type) =>
   type === 'number' ? (value === '' ? '' : Number(value)) : String(value ?? '');

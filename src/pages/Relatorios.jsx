@@ -402,12 +402,14 @@ function AdvancedReports() {
         ...item,
         average: item.sales ? item.revenue / item.sales : 0,
       }));
-    const bestBreakdown = [...breakdownData].sort(
-      (first, second) => second.revenue - first.revenue,
-    )[0];
-    const bestDay = [...dailyData].sort(
-      (first, second) => second.value - first.value,
-    )[0];
+    const bestBreakdown = breakdownData.reduce(
+      (best, item) => item.revenue > best.revenue ? item : best,
+      breakdownData[0],
+    );
+    const bestDay = dailyData.reduce(
+      (best, item) => item.value > best.value ? item : best,
+      dailyData[0],
+    );
 
     return {
       totalRevenue,

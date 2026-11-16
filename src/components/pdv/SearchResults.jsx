@@ -24,7 +24,7 @@ export default function SearchResults({ results, onSelect, loading }) {
 
   return (
     <div className="absolute left-0 right-0 top-full z-50 mt-1.5 max-h-[320px] overflow-y-auto overflow-x-hidden rounded-xl border border-border bg-card shadow-lg sm:max-h-[420px]">
-      {results.map((product, i) => (
+      {results.map(product => (
         <button
           type="button"
           key={product.id}

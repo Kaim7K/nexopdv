@@ -11,7 +11,9 @@ const parseDate = (value) => {
   const date = new Date(year, month - 1, day, 12);
   return dateKey(date) === value ? date : null;
 };
-const fullDate = (date) => new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full' }).format(date);
+const fullDateFormatter = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'full' });
+const selectedDateFormatter = new Intl.DateTimeFormat('pt-BR');
+const fullDate = date => fullDateFormatter.format(date);
 const clampDate = (date, min, max) => {
   const key = dateKey(date);
   return (min && key < min ? parseDate(min) : max && key > max ? parseDate(max) : date) || date;
@@ -153,7 +155,7 @@ export default function DatePicker({ value = '', onChange, id = undefined, min =
         onClick={show}
         onKeyDown={(event) => { if (event.key === 'ArrowDown') { event.preventDefault(); if (!open) show(); } }}
       >
-        <span id={`${triggerId}-value`}>{selectedDate ? new Intl.DateTimeFormat('pt-BR').format(selectedDate) : 'Selecionar data'}</span>
+        <span id={`${triggerId}-value`}>{selectedDate ? selectedDateFormatter.format(selectedDate) : 'Selecionar data'}</span>
         <CalendarDays aria-hidden="true" className="h-4 w-4" />
       </button>
       {open && createPortal(

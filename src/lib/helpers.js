@@ -11,6 +11,13 @@ const currencyInputFormatter = new Intl.NumberFormat('pt-BR', {
 const numberFormatter = new Intl.NumberFormat('pt-BR', {
   maximumFractionDigits: 2,
 });
+const dateFormatter = new Intl.DateTimeFormat('pt-BR');
+const dateTimeFormatter = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+});
+const shortDateTimeFormatter = new Intl.DateTimeFormat('pt-BR', {
+  dateStyle: 'short', timeStyle: 'short',
+});
 
 export const roundCurrency = value =>
   Math.round((Number(value) + Number.EPSILON) * 100) / 100;
@@ -23,6 +30,7 @@ export const PAYMENT_METHODS = [
   { method: 'outros', label: 'Outros', color: 'bg-gray-100 text-gray-800 border-gray-300' },
   { method: 'fiado', label: 'Venda Fiado', color: 'bg-orange-100 text-orange-800 border-orange-300' },
 ];
+const paymentLabels = new Map(PAYMENT_METHODS.map(({ method, label }) => [method, label]));
 
 export const formatCurrency = value => {
   const number = Number(value);
@@ -54,22 +62,17 @@ export const formatCurrencyInput = value => {
 export const formatDate = date => {
   if (!date) return '';
   const parsed = new Date(date);
-  return Number.isNaN(parsed.getTime()) ? '' : parsed.toLocaleDateString('pt-BR');
+  return Number.isNaN(parsed.getTime()) ? '' : dateFormatter.format(parsed);
 };
 
 export const formatDateTime = date => {
   if (!date) return '';
   const parsed = new Date(date);
   if (Number.isNaN(parsed.getTime())) return '';
-  return parsed.toLocaleString('pt-BR', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return dateTimeFormatter.format(parsed);
 };
 
+export const formatShortDateTime = value => value ? shortDateTimeFormatter.format(new Date(value)) : '-';
 
 export const formatAuditDetails = details => {
   if (!details) return '';
@@ -112,7 +115,7 @@ export const formatDiscount = sale => {
 export const generateInternalCode = () => `NX${Date.now().toString().slice(-8)}`;
 
 export const getPaymentLabel = method => (
-  PAYMENT_METHODS.find(payment => payment.method === method)?.label || method
+  paymentLabels.get(method) || method
 );
 
 export const calculateSaleTotals = sale => {

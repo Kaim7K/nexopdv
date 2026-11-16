@@ -44,9 +44,9 @@ checks.push(`${assets.length} assets JS/CSS`);
 for (const [label, path] of [
   ['manifest', '/manifest.json'],
   ['robots', '/robots.txt'],
-  ['preview PDV', '/landing/pdv-preview.png'],
-  ['preview estoque', '/landing/estoque-preview.png'],
-  ['preview relatorios', '/landing/relatorios-preview.png'],
+  ['preview PDV', '/landing/product/catalog.png'],
+  ['preview estoque', '/landing/product/stock.png'],
+  ['preview relatorios', '/landing/product/reports.png'],
 ]) {
   const result = await request(path);
   assertStatus(label, result.response.status, [200]);

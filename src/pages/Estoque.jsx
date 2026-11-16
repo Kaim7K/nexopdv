@@ -546,16 +546,13 @@ export default function Estoque() {
     setStock('todos');
     setImageFilter('all');
   };
-  const zeroStockCount = products.filter(
-    (product) =>
-      product.track_stock !== false && Number(product.quantity || 0) <= 0,
-  ).length;
-  const lowStockCount = products.filter(
-    (product) =>
-      product.track_stock !== false &&
-      Number(product.quantity || 0) > 0 &&
-      Number(product.quantity || 0) <= lowStockThreshold,
-  ).length;
+  const { zeroStockCount, lowStockCount } = useMemo(() => products.reduce((counts, product) => {
+    if (product.track_stock === false) return counts;
+    const quantity = Number(product.quantity || 0);
+    if (quantity <= 0) counts.zeroStockCount++;
+    else if (quantity > 0 && quantity <= lowStockThreshold) counts.lowStockCount++;
+    return counts;
+  }, { zeroStockCount: 0, lowStockCount: 0 }), [products, lowStockThreshold]);
   const focusStock = (filter) => {
     setStock(filter);
     setPage(1);

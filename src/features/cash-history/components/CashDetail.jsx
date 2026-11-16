@@ -27,15 +27,8 @@ import {
   formatCurrency,
   formatCurrencyInput,
   parseCurrencyDigits,
+  formatShortDateTime as formatDate,
 } from "@/lib/helpers";
-
-const formatDate = (value) =>
-  value
-    ? new Intl.DateTimeFormat("pt-BR", {
-        dateStyle: "short",
-        timeStyle: "short",
-      }).format(new Date(value))
-    : "-";
 
 const PAYMENT_LABELS = {
   dinheiro: "Dinheiro",

@@ -24,11 +24,13 @@ export default function SaleItemsList({
 
     // Follow additions, including a repeated scan of an existing product.
     // Price edits, decreases and removals keep the operator's scroll position.
+    const previousByProduct = new Map();
+    for (const item of previousItems) {
+      if (!previousByProduct.has(item.product_id)) previousByProduct.set(item.product_id, item);
+    }
     let latestIndex = -1;
     items.forEach((item, index) => {
-      const previous = previousItems.find(
-        (candidate) => candidate.product_id === item.product_id,
-      );
+      const previous = previousByProduct.get(item.product_id);
       if (
         !previous ||
         Number(item.quantity) > Number(previous.quantity) ||

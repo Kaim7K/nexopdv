@@ -68,7 +68,6 @@ try {
   await page.goto(`${base}/pdv`);
   await page.locator(".pdv-product-card").first().waitFor();
   await page.locator(".pdv-product-card").nth(1).click();
-  await shot("mobile-sale");
   await page.getByRole("button", { name: /^Pagamento/ }).click();
   await page.getByRole("dialog").waitFor();
   await shot("mobile-payment");

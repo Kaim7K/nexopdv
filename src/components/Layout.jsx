@@ -90,7 +90,6 @@ export default function Layout() {
   const mobileNavRef = useRef(null);
   const mobileMenuButtonRef = useRef(null);
   const location = useLocation();
-  const navigate = useNavigate();
 
   useEffect(() => {
     setMobileMenu(false);

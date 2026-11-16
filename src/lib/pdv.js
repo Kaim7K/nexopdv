@@ -1,5 +1,6 @@
 export const PDV_DRAFT_INACTIVITY_MS = 5 * 60 * 1000;
 const SEARCH_MIN_SCORE = 48;
+const productNameCollator = new Intl.Collator('pt-BR', { numeric: true, sensitivity: 'base' });
 
 export const normalizeProductSearchText = value =>
   String(value || '')
@@ -71,18 +72,16 @@ export const getProductSearchScore = (product, query) => {
   const targetTokens = searchTokens(haystack);
   if (!targetTokens.length) return 0;
 
-  const tokenScoreTotal = queryTokens.reduce((sum, queryToken) => {
-    const best = targetTokens.reduce(
+  const tokenScores = queryTokens.map(queryToken =>
+    targetTokens.reduce(
       (max, targetToken) =>
         Math.max(max, similarTokenScore(queryToken, targetToken)),
       0,
-    );
-    return sum + best;
-  }, 0);
+    ),
+  );
+  const tokenScoreTotal = tokenScores.reduce((sum, score) => sum + score, 0);
   const averageTokenScore = tokenScoreTotal / queryTokens.length;
-  const matchedTokens = queryTokens.filter(queryToken =>
-    targetTokens.some(targetToken => similarTokenScore(queryToken, targetToken) >= 50),
-  ).length;
+  const matchedTokens = tokenScores.filter(score => score >= 50).length;
   const coverage = matchedTokens / queryTokens.length;
   const fieldBoost = name.startsWith(queryTokens[0]) ? 18 : 0;
 
@@ -103,10 +102,9 @@ export const searchProducts = (products, query, { limit = 10 } = {}) => {
         second.score - first.score ||
         Number(second.product.sales_count || 0) -
           Number(first.product.sales_count || 0) ||
-        String(first.product.name || '').localeCompare(
+        productNameCollator.compare(
+          String(first.product.name || ''),
           String(second.product.name || ''),
-          'pt-BR',
-          { numeric: true, sensitivity: 'base' },
         ),
     )
     .slice(0, limit)

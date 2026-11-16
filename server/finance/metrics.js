@@ -28,16 +28,16 @@ export function saleMetrics(sales, productsById, settings) {
   for (const row of sales) {
     const sale = row.data || {};
     if (!["concluida", "pendente"].includes(sale.status)) continue;
+    const payments = getSalePaymentAllocations(sale).filter(payment => payment.method !== 'fiado');
     const gross = Number(sale.subtotal ?? sale.total ?? 0);
-    const net = getSalePaymentAllocations(sale).filter(payment => payment.method !== 'fiado').reduce((sum, payment) => sum + Number(payment.amount), 0);
+    const net = payments.reduce((sum, payment) => sum + Number(payment.amount), 0);
     result.gross += gross;
     result.net += net;
     result.discounts += Math.max(0, gross - net);
     const day = dateOnly(row.created_date);
     const daily = result.daily.get(day) || { revenue: 0, cogs: 0 };
     daily.revenue += net;
-    for (const payment of getSalePaymentAllocations(sale)) {
-      if (payment.method === 'fiado') continue;
+    for (const payment of payments) {
       const method =
         result.payments[payment.method] === undefined
           ? "outros"

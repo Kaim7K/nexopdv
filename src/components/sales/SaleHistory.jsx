@@ -199,16 +199,6 @@ export function SaleActions({
   );
 }
 
-function LegacySaleStatus({ sale }) {
-  return (
-    <span
-      className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${sale.status === 'pendente' ? 'bg-orange-500/10 text-orange-700' : sale.status === 'concluida' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-red-500/10 text-red-700 dark:text-red-300'}`}
-    >
-      {sale.status === 'pendente' ? 'Pendente' : sale.status === 'concluida' ? 'Concluída' : 'Cancelada'}
-    </span>
-  );
-}
-
 export function SaleStatus({ sale }) {
   return <StatusBadge status={sale.status} />;
 }

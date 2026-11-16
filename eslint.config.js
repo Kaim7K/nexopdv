@@ -6,6 +6,17 @@ import pluginUnusedImports from "eslint-plugin-unused-imports";
 
 export default [
   {
+    ignores: [
+      "artifacts/**",
+      "dist/**",
+      "dist-ssr/**",
+      "node_modules/**",
+      ".pnpm-store/**",
+      ".codex-browser-profile/**",
+      ".vercel/**",
+    ],
+  },
+  {
     files: ["api/**/*.js", "server/**/*.js"],
     ...pluginJs.configs.recommended,
     languageOptions: {

@@ -137,7 +137,6 @@ export function summarizeSales(sales = []) {
 
   for (const sale of completed) {
     const saleTotalCents = toCents(sale.total);
-    totalCents += getSalePaymentAllocations(sale).filter(payment => payment.method !== 'fiado').reduce((sum, payment) => sum + toCents(payment.amount), 0);
     discountCents += Math.max(0, toCents(sale.subtotal ?? sale.total) - saleTotalCents);
     items += Array.isArray(sale.items)
       ? sale.items.reduce(
@@ -149,9 +148,11 @@ export function summarizeSales(sales = []) {
 
     for (const payment of getSalePaymentAllocations(sale)) {
       if (payment.method === 'fiado') continue;
+      const amountCents = toCents(payment.amount);
+      totalCents += amountCents;
       paymentCents.set(
         payment.method,
-        (paymentCents.get(payment.method) || 0) + toCents(payment.amount),
+        (paymentCents.get(payment.method) || 0) + amountCents,
       );
     }
   }
