@@ -1,5 +1,5 @@
 import { hasPlanFeature } from '../../src/lib/plan-catalog.js';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { roundMoney } from '../cash-summary.js';
 import {
   cashClosingAvailability,
@@ -10,6 +10,15 @@ import { methodNotAllowed, send } from '../http.js';
 import { matchesCashClosingSituation } from '../../src/lib/cash-history.js';
 import { cashReviewState } from '../../src/lib/cash-review.js';
 import { reviewCashSession } from './review.js';
+
+const OPENING_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+const OPENING_ERRORS = {
+  forbidden: [403, 'Este perfil não pode abrir um caixa.'],
+  already_open: [409, 'Já existe um caixa aberto para este usuário.'],
+  code_required: [403, 'A abertura está fora da agenda. Use Abrir com senha.'],
+  invalid_code: [403, 'Senha de abertura inválida ou expirada.'],
+  rate_limited: [429, 'Muitas tentativas. Aguarde 15 minutos antes de tentar novamente.'],
+};
 
 export async function handleCashRequest(
   { req, res, sql, user, path },
@@ -610,10 +619,51 @@ export async function handleCashRequest(
       });
     }
 
+    if (['opening-schedule', 'opening-code'].includes(path[1])) {
+      if (user.role !== 'admin')
+        return send(res, 403, { message: 'Apenas administradores podem gerenciar a abertura com senha.' });
+      if (path[1] === 'opening-code') {
+        if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
+        const candidate = String(randomInt(1_000_000)).padStart(6, '0');
+        const [row] = await sql`
+          SELECT code,used_on::text FROM nexo.current_cash_opening_code(${user.market_id}::uuid,${candidate}::text)
+        `;
+        return row ? send(res, 200, row) : send(res, 409, { message: 'Ative a agenda de abertura antes de consultar a senha.' });
+      }
+      if (req.method === 'GET') {
+        const [market] = await sql`SELECT cash_opening_schedule AS schedule FROM nexo.markets WHERE id=${user.market_id}`;
+        return send(res, 200, { schedule: market?.schedule ?? null });
+      }
+      if (req.method !== 'PATCH') return methodNotAllowed(res, ['GET', 'PATCH']);
+      const { schedule } = req.body;
+      if (schedule !== null && (
+        !schedule || !Array.isArray(schedule.days) || !schedule.days.length ||
+        !schedule.days.every(day => Number.isInteger(day) && day >= 0 && day <= 6) ||
+        typeof schedule.start !== 'string' || typeof schedule.end !== 'string' ||
+        !OPENING_TIME.test(schedule.start) || !OPENING_TIME.test(schedule.end) || schedule.start > schedule.end
+      )) return send(res, 400, { message: 'Selecione os dias e informe um intervalo válido dentro do mesmo dia.' });
+      const normalized = schedule === null ? null : {
+        days: [...new Set(schedule.days)].sort(),
+        start: schedule.start,
+        end: schedule.end,
+      };
+      await sql`
+        UPDATE nexo.markets SET cash_opening_schedule=${normalized === null ? null : JSON.stringify(normalized)}::jsonb,
+          updated_date=now()
+        WHERE id=${user.market_id}
+      `;
+      return send(res, 200, { schedule: normalized });
+    }
+
     if (path[1] === 'current') {
       if (!hasPlanFeature(user, 'cash_management')) return send(res, 200, { required: false, market_requires_cash: false, session: null, summary: null });
       if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);
-      const session = await findOpenCashSession(sql, user.market_id, user.id);
+      const [session, [market]] = await Promise.all([
+        findOpenCashSession(sql, user.market_id, user.id),
+        user.role === 'vendedor'
+          ? sql`SELECT cash_opening_schedule AS schedule FROM nexo.markets WHERE id=${user.market_id}`
+          : [],
+      ]);
       const summary = session
         ? await getCashSessionSummary(sql, user.market_id, session)
         : null;
@@ -625,6 +675,7 @@ export async function handleCashRequest(
         session: cashSessionForUser(user, session),
         summary: cashSummaryForUser(user, summary),
         closing_time: closingAvailability,
+        opening_schedule: market?.schedule ?? null,
       });
     }
 
@@ -641,44 +692,32 @@ export async function handleCashRequest(
         openingAmount > 10_000_000
       )
         return send(res, 400, { message: 'Informe um valor inicial válido.' });
-      const current = await findOpenCashSession(sql, user.market_id, user.id);
-      if (current)
-        return send(res, 409, {
-          message: 'Já existe um caixa aberto para este usuário.',
-          session: cashSessionForUser(user, current),
-        });
       const payload = {
         seller_id: user.id,
         seller_name: user.full_name || user.email,
         status: 'aberto',
         opening_amount: openingAmount,
-        opened_at: new Date().toISOString(),
         unit_id: user.unit_id || null,
         unit_name: user.unit_name || 'Unidade principal',
       };
-      const [row] = await sql`
-        INSERT INTO nexo.records(market_id,entity,data)
-        VALUES(${user.market_id},'cash_sessions',${JSON.stringify(payload)}::jsonb)
-        ON CONFLICT DO NOTHING
-        RETURNING id,data,created_date,updated_date
+      const audit = {
+        action_type: 'caixa_aberto',
+        entity_type: 'cash_session',
+        user_id: user.id,
+        user_name: user.full_name || user.email,
+        description: `Caixa aberto com ${openingAmount.toFixed(2)}`,
+        details: { opening_amount: openingAmount },
+      };
+      const code = typeof req.body.opening_code === 'string' ? req.body.opening_code : null;
+      const [{ result }] = await sql`
+        SELECT nexo.open_cash_with_schedule(${user.market_id}::uuid,${user.id}::uuid,${code}::text,
+          ${JSON.stringify(payload)}::jsonb,${JSON.stringify(audit)}::jsonb) AS result
       `;
-      if (!row)
-        return send(res, 409, {
-          message:
-            'Já existe um caixa aberto para este usuário. Atualize a página.',
-        });
-      const session = recordFromRow(row);
-      await sql`INSERT INTO nexo.records(market_id,entity,data) VALUES(
-        ${user.market_id},'general_audits',${JSON.stringify({
-          action_type: 'caixa_aberto',
-          entity_type: 'cash_session',
-          entity_id: session.id,
-          user_id: user.id,
-          user_name: user.full_name || user.email,
-          description: `Caixa aberto com ${openingAmount.toFixed(2)}`,
-          details: { opening_amount: openingAmount },
-        })}::jsonb
-      )`;
+      if (result.error) {
+        const [status, message] = OPENING_ERRORS[result.error];
+        return send(res, status, { code: result.error, message });
+      }
+      const session = recordFromRow(result.record);
       return send(res, 201, {
         session: cashSessionForUser(user, session),
         summary: cashSummaryForUser(

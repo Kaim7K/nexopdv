@@ -52,8 +52,8 @@ export function CashRegisterProvider({ user, children }) {
   }, [refreshCash, user]);
 
   const openCash = useCallback(
-    async (openingAmount) => {
-      const result = await nexoApi.cash.open(openingAmount);
+    async (openingAmount, openingCode = '') => {
+      const result = await nexoApi.cash.open(openingAmount, openingCode);
       nexoApi.cache?.clear?.('/cash');
       setCashState((previous) => ({
         ...previous,

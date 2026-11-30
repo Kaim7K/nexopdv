@@ -20,6 +20,7 @@ import {
   roundCurrency,
 } from "@/lib/helpers";
 import { useModalBehavior } from "@/hooks/use-modal-behavior";
+import { isCashOpeningAllowed } from "@/lib/cash-opening-time";
 import {
   cashClosingTimeMessage,
   isCashClosingTimeBlocked,
@@ -43,6 +44,8 @@ export default function CashRegisterModal({
     disabled: processing || reporting,
   });
   const [openingAmount, setOpeningAmount] = useState("");
+  const [openingCode, setOpeningCode] = useState("");
+  const [useOpeningCode, setUseOpeningCode] = useState(false);
   const [closingAmount, setClosingAmount] = useState("");
   const [closingEntry, setClosingEntry] = useState("");
   const [closingExpense, setClosingExpense] = useState("");
@@ -57,13 +60,16 @@ export default function CashRegisterModal({
   const isClosingMode = !isOpenMode && !isClosedMode;
   const canSeeCashBalances = userRole !== 'vendedor';
   const closingTime = cashState?.closing_time || {};
+  const openingSchedule = cashState?.opening_schedule;
+  const openingBlocked = isOpenMode && !isCashOpeningAllowed(openingSchedule);
+  const canSubmitOpening = openingAmount !== "" && (useOpeningCode ? openingCode.length === 6 : !openingBlocked);
   const closingTimeBlocked =
     isClosingMode && isCashClosingTimeBlocked(closingTime);
   useEffect(() => {
-    if (!isClosingMode || !closingTime.enabled) return undefined;
-    const interval = window.setInterval(() => setClockTick((value) => value + 1), 30_000);
+    if (!(isOpenMode && openingSchedule) && !(isClosingMode && closingTime.enabled)) return undefined;
+    const interval = window.setInterval(() => setClockTick((value) => value + 1), isOpenMode ? 5_000 : 30_000);
     return () => window.clearInterval(interval);
-  }, [closingTime.enabled, isClosingMode]);
+  }, [closingTime.enabled, isClosingMode, isOpenMode, openingSchedule]);
   void clockTick;
   const expectedCash = useMemo(
     () =>
@@ -93,7 +99,10 @@ export default function CashRegisterModal({
   const submit = (event) => {
     event.preventDefault();
     if (isClosedMode) return onClose?.();
-    if (isOpenMode) onOpen(parseCurrencyDigits(openingAmount));
+    if (isOpenMode) {
+      if (!canSubmitOpening) return;
+      onOpen(parseCurrencyDigits(openingAmount), useOpeningCode ? openingCode : '');
+    }
     else
       onCloseCash({
         closingAmount: parseCurrencyDigits(closingAmount),
@@ -159,29 +168,57 @@ export default function CashRegisterModal({
 
         <div className="modal-body cash-adaptive">
           {isOpenMode ? (
-            <label className="block text-sm font-bold">
-              Valor inicial do caixa
-              <div className="relative mt-2">
-                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-muted-foreground">
-                  R$
+            <div className="space-y-3">
+              <label className="block text-sm font-bold">
+                Valor inicial do caixa
+                <div className="relative mt-2">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-muted-foreground">
+                    R$
+                  </span>
+                  <input
+                    autoFocus
+                    required
+                    type="text"
+                    inputMode="numeric"
+                    value={formatCurrencyInput(openingAmount)}
+                    onChange={(event) =>
+                      setOpeningAmount(event.target.value.replace(/\D/g, ""))
+                    }
+                    className="h-11 w-full rounded-lg border border-border bg-background pl-11 pr-3 text-base font-bold outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
+                    placeholder="0,00"
+                  />
+                </div>
+                <span className="mt-2 block text-xs font-normal text-muted-foreground">
+                  Valor em dinheiro disponível para troco.
                 </span>
-                <input
-                  autoFocus
-                  required
-                  type="text"
-                  inputMode="numeric"
-                  value={formatCurrencyInput(openingAmount)}
-                  onChange={(event) =>
-                    setOpeningAmount(event.target.value.replace(/\D/g, ""))
-                  }
-                  className="h-11 w-full rounded-lg border border-border bg-background pl-11 pr-3 text-base font-bold outline-none focus:border-accent focus:ring-2 focus:ring-accent/20"
-                  placeholder="0,00"
-                />
-              </div>
-              <span className="mt-2 block text-xs font-normal text-muted-foreground">
-                Valor em dinheiro disponível para troco.
-              </span>
-            </label>
+              </label>
+              {openingBlocked && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  A abertura está fora da agenda. Solicite a senha ao administrador.
+                </p>
+              )}
+              {openingBlocked && !useOpeningCode && (
+                <button type="button" disabled={processing} onClick={() => setUseOpeningCode(true)}
+                  className="modal-button border border-accent text-accent hover:bg-accent/10">
+                  <LockKeyhole className="h-4 w-4" /> Abrir com senha
+                </button>
+              )}
+              {useOpeningCode && (
+                <label className="grid gap-1 text-sm font-bold">
+                  Senha de abertura
+                  <input autoFocus required type="password" inputMode="numeric" pattern="[0-9]{6}"
+                    maxLength={6} autoComplete="off" value={openingCode}
+                    onChange={(event) => setOpeningCode(event.target.value.replace(/\D/g, ''))}
+                    className="field" placeholder="6 dígitos" />
+                </label>
+              )}
+              {useOpeningCode && !openingBlocked && (
+                <button type="button" disabled={processing} onClick={() => { setUseOpeningCode(false); setOpeningCode(''); }}
+                  className="text-sm font-semibold text-accent">
+                  Usar abertura normal
+                </button>
+              )}
+            </div>
           ) : (
             <div className="space-y-2.5">
               <div className={`cash-kpi-grid grid gap-px overflow-hidden rounded-xl bg-border/40 ${canSeeCashBalances ? '' : '!grid-cols-1'}`}>
@@ -415,7 +452,7 @@ export default function CashRegisterModal({
                 disabled={
                   processing ||
                   reporting ||
-                  (isOpenMode && openingAmount === "") ||
+                  (isOpenMode && !canSubmitOpening) ||
                   (isClosingMode && (!hasCountedCash || closingTimeBlocked))
                 }
                 className="modal-button modal-actions-primary cash-touch-target bg-accent px-5 text-accent-foreground hover:bg-accent/90"
@@ -423,7 +460,7 @@ export default function CashRegisterModal({
                 {processing
                   ? "Processando..."
                   : isOpenMode
-                    ? "Abrir caixa"
+                    ? useOpeningCode ? "Confirmar abertura" : "Abrir caixa"
                     : "Confirmar fechamento"}
               </button>
             )}

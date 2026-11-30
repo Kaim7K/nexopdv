@@ -10,8 +10,19 @@ import {
   normalizeCashClosingTime,
 } from '../server/cash-access.js';
 import { isCashClosingTimeBlocked } from '../src/lib/cash-closing-time.js';
+import { cashOpeningClock, isCashOpeningAllowed } from '../src/lib/cash-opening-time.js';
 
 const root = process.cwd();
+
+test('a agenda de abertura usa o dia e o minuto de Brasília', () => {
+  const schedule = { days: [1], start: '08:00', end: '18:00' };
+  assert.equal(isCashOpeningAllowed(schedule, new Date('2026-11-30T10:59:59Z')), false);
+  assert.equal(isCashOpeningAllowed(schedule, new Date('2026-11-30T11:00:00Z')), true);
+  assert.equal(isCashOpeningAllowed(schedule, new Date('2026-11-30T21:00:59Z')), true);
+  assert.equal(isCashOpeningAllowed(schedule, new Date('2026-11-30T21:01:00Z')), false);
+  assert.deepEqual(cashOpeningClock(new Date('2026-12-01T02:59:59Z')), { date: '2026-11-30', day: 1, time: '23:59' });
+  assert.deepEqual(cashOpeningClock(new Date('2026-12-01T03:00:00Z')), { date: '2026-12-01', day: 2, time: '00:00' });
+});
 
 test('horário mínimo usa o horário de Brasília e bloqueia antes do limite', () => {
   const user = {

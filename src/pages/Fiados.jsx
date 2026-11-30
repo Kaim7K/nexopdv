@@ -81,7 +81,7 @@ export default function Fiados() {
     setSettlementSale(null);
     setSettlementSaleError('');
     setSettlementSaleLoading(true);
-    nexoApi.entities.Sale.get(settleFiado.sale_id)
+    nexoApi.sales.operationalDetail(settleFiado.sale_id, { fiado_id: settleFiado.id })
       .then((sale) => {
         if (!active) return;
         setSettlementSale(sale);

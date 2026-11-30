@@ -29,7 +29,7 @@ test('fiado settlement can be reopened by admin or gerente', () => {
   assert.match(fiados, /Desfazer quitação/);
   assert.match(fiados, /RotateCcw/);
   assert.match(fiados, /Itens da venda/);
-  assert.match(fiados, /Sale\.get\(settleFiado\.sale_id\)/);
+  assert.match(fiados, /sales\.operationalDetail\(settleFiado\.sale_id, \{ fiado_id: settleFiado\.id \}\)/);
   assert.match(fiados, /settledFrom/);
   assert.match(fiados, /settledTo/);
   assert.match(fiados, /matchesFiadoFilters/);

@@ -18,6 +18,23 @@ const user = (key) => ({
   id: "operator",
   market_id: "market",
 });
+
+test("sales history permissions only restrict sellers and preserve checkout access", () => {
+  const allowed = user("profissional");
+  const restricted = { ...allowed, role: "vendedor", sales_history_enabled: false };
+  assert.equal(moduleAccessError({ ...restricted, sales_history_enabled: true }, ["sales", "list"], "GET"), null);
+  for (const role of ["admin", "gerente"]) {
+    assert.equal(moduleAccessError({ ...restricted, role }, ["sales", "list"], "GET"), null);
+    assert.equal(moduleAccessError({ ...restricted, role }, ["sales", "report"], "GET"), null);
+  }
+  for (const path of [["sales", "list"], ["sales", "report"], ["sales", "product-history"]]) {
+    assert.ok(moduleAccessError(restricted, path, "GET"));
+  }
+  assert.ok(moduleAccessError(restricted, ["sales", "sale-id", "cancel"], "POST"));
+  assert.equal(moduleAccessError(restricted, ["sales", "next"], "GET"), null);
+  assert.equal(moduleAccessError(restricted, ["sales", "complete"], "POST"), null);
+  assert.equal(moduleAccessError(allowed, ["users", "sales-history"], "PATCH"), null);
+});
 test("three launch models have the exact prices, limits and core selling modules", () => {
   assert.deepEqual(
     PLAN_CATALOG.map((plan) => [plan.monthly_price, plan.user_limit]),

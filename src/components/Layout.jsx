@@ -197,6 +197,7 @@ export default function Layout() {
     return MENU_ITEMS.filter(
       (item) =>
         item.roles.includes(user.role) &&
+        !(user.role === 'vendedor' && user.sales_history_enabled === false && item.path === '/vendas') &&
         (user.role === 'super_admin' ||
           enabled.includes(item.module || item.path.split('/')[1])),
     );

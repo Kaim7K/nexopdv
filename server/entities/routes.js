@@ -32,6 +32,12 @@ export async function handleEntityRequest(
   const table = ENTITIES[path[1]];
   if (!table) return send(res, 404, { message: 'Entidade desconhecida.' });
   const id = path[2];
+  const restrictedSale = table === 'sales' && user.role === 'vendedor'
+    && user.sales_history_enabled === false && req.method === 'GET';
+  const fiadoId = req.query?.fiado_id;
+  const canReadFiadoSale = restrictedSale && id && isUuid(fiadoId) && user.enabled_modules?.includes('fiados');
+  if (restrictedSale && !canReadFiadoSale)
+    return send(res, 403, { message: 'O acesso ao histórico de vendas está desativado para esta conta.' });
   if (
     ['sales', 'cash_sessions'].includes(table) &&
     req.method !== 'GET'
@@ -49,7 +55,7 @@ export async function handleEntityRequest(
       return send(
         res,
         200,
-        await sql`SELECT id,email,full_name,role,photo_url,avatar_color,active,cash_closing_time_enabled,to_char(cash_closing_min_time,'HH24:MI') AS cash_closing_min_time,cash_closing_schedule,created_date,updated_date FROM nexo.users WHERE market_id=${user.market_id} AND active=true ORDER BY full_name NULLS LAST,email`,
+        await sql`SELECT id,email,full_name,role,photo_url,avatar_color,active,sales_history_enabled,cash_closing_time_enabled,to_char(cash_closing_min_time,'HH24:MI') AS cash_closing_min_time,cash_closing_schedule,created_date,updated_date FROM nexo.users WHERE market_id=${user.market_id} AND active=true ORDER BY full_name NULLS LAST,email`,
       );
     if (req.method === 'DELETE') {
       if (!isUuid(id))
@@ -317,8 +323,19 @@ export async function handleEntityRequest(
   if (req.method === 'GET' && id) {
     if (!isUuid(id))
       return send(res, 400, { message: 'Identificador inválido.' });
-    const rows =
-      await sql`SELECT id,data,created_date,updated_date FROM nexo.records WHERE id=${id} AND market_id=${user.market_id} AND entity=${table}`;
+    const rows = restrictedSale
+      ? await sql`
+          SELECT sale.id,sale.data,sale.created_date,sale.updated_date
+          FROM nexo.records sale
+          WHERE sale.id=${id} AND sale.market_id=${user.market_id} AND sale.entity='sales'
+            AND EXISTS (
+              SELECT 1 FROM nexo.records fiado
+              WHERE fiado.market_id=sale.market_id AND fiado.entity='fiado_records'
+                AND fiado.id=${fiadoId}::uuid
+                AND fiado.data->>'sale_id'=sale.id::text
+            )
+        `
+      : await sql`SELECT id,data,created_date,updated_date FROM nexo.records WHERE id=${id} AND market_id=${user.market_id} AND entity=${table}`;
     const record = rows[0]
       ? {
           id: rows[0].id,

@@ -409,16 +409,17 @@ export default function PDV() {
     }
   };
 
-  const handleOpenCash = async (openingAmount) => {
+  const handleOpenCash = async (openingAmount, openingCode = '') => {
     setCashProcessing(true);
     try {
-      await openCash(openingAmount);
+      await openCash(openingAmount, openingCode);
       setClosedCashReport(null);
       setCashPromptDismissed(false);
       setCashModal(null);
       toast.success('Caixa aberto. Você já pode começar a vender.');
     } catch (error) {
       toast.error(error.message || 'Não foi possível abrir o caixa.');
+      if (error.code === 'code_required') refreshCash().catch(() => {});
     } finally {
       setCashProcessing(false);
     }

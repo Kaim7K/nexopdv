@@ -42,6 +42,7 @@ export default function Usuarios() {
   const [edit, setEdit] = useState(null);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
+  const [savingSalesAccess, setSavingSalesAccess] = useState(false);
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -78,6 +79,30 @@ export default function Usuarios() {
       || String(ROLE_LABELS[item.role] || item.role).toLowerCase().includes(query)
     ));
   }, [users, deferredSearch]);
+
+  const changeSalesAccess = async (item, enabled) => {
+    if (savingSalesAccess) return;
+    setSavingSalesAccess(true);
+    try {
+      if (!item && !await confirm({
+        title: 'Desativar o histórico de vendas para todos os vendedores?',
+        description: 'Você poderá liberar novamente o acesso de cada vendedor em Usuários.',
+        confirmLabel: 'Desativar para todos os vendedores',
+        tone: 'destructive',
+      })) return;
+      await nexoApi.users.setSalesHistoryAccess({ user_id: item?.id, enabled });
+      setUsers(current => current.map(candidate =>
+        candidate.role === 'vendedor' && (!item || candidate.id === item.id)
+          ? { ...candidate, sales_history_enabled: enabled }
+          : candidate,
+      ));
+      toast.success(item ? 'Acesso ao histórico atualizado.' : 'Histórico de vendas desativado para todos os vendedores.');
+    } catch (error) {
+      toast.error(error.message || 'Não foi possível alterar o acesso ao histórico de vendas.');
+    } finally {
+      setSavingSalesAccess(false);
+    }
+  };
 
   const removeUser = async item => {
     if (item.id === user.id || deletingId) return;
@@ -148,6 +173,23 @@ export default function Usuarios() {
         </button>
         }
       />
+
+      {user.role === 'admin' && (
+        <section className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card p-3">
+          <div>
+            <h2 className="text-sm font-bold">Histórico de vendas</h2>
+            <p className="text-xs text-muted-foreground">Controle o acesso de cada vendedor ou desative para todos os vendedores.</p>
+          </div>
+          <button
+            type="button"
+            disabled={savingSalesAccess}
+            onClick={() => changeSalesAccess(null, false)}
+            className="min-h-9 rounded-lg border border-destructive/30 px-3 text-xs font-bold text-destructive hover:bg-destructive/10 disabled:opacity-50"
+          >
+            Desativar para todos os vendedores
+          </button>
+        </section>
+      )}
 
       <div className="mb-3 grid gap-2 sm:grid-cols-[1fr_auto] sm:items-center">
         <label className="relative block">
@@ -231,6 +273,19 @@ export default function Usuarios() {
                     </div>
                   </div>
                 </div>
+                {user.role === 'admin' && item.role === 'vendedor' && (
+                  <label className="mt-3 flex cursor-pointer items-center justify-between gap-2 border-t border-border pt-3 text-xs font-semibold">
+                    <span>Permitir histórico de vendas</span>
+                    <input
+                      type="checkbox"
+                      aria-label={`Permitir histórico de vendas para ${item.full_name || item.email}`}
+                      checked={item.sales_history_enabled !== false}
+                      disabled={savingSalesAccess}
+                      onChange={event => changeSalesAccess(item, event.target.checked)}
+                      className="h-4 w-4 accent-[var(--market-primary)]"
+                    />
+                  </label>
+                )}
               </article>
             );
           })}

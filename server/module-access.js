@@ -6,6 +6,7 @@ const ENTITY_MODULES = {
 };
 
 function cashModule(action) {
+  if (['opening-schedule', 'opening-code'].includes(action)) return 'configuracoes';
   return ['current', 'open', 'close', 'settings'].includes(action)
     ? 'pdv'
     : 'caixas';
@@ -42,6 +43,12 @@ function requiredOptions(path, method) {
 
 export function moduleAccessError(user, path, method) {
   if (user.role === 'super_admin') return null;
+  if (
+    user.role === 'vendedor' &&
+    user.sales_history_enabled === false &&
+    path[0] === 'sales' &&
+    !['complete', 'next'].includes(path[1])
+  ) return 'O acesso ao histórico de vendas está desativado para esta conta.';
   const plan = catalogPlan(user);
   if (plan && path[0] === 'entities' && path[1] === 'FiadoRecord' && !plan.enabled_modules.includes('fiados')) {
     return 'Fiados não estão incluídos neste plano.';

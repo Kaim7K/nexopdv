@@ -1384,7 +1384,21 @@ async function routeHandler(req, res) {
         text,
       },
     );
-  if (path[0] === 'users' && req.method === 'POST') {
+  if (path[0] === 'users' && path[1] === 'sales-history' && !path[2] && req.method === 'PATCH') {
+    if (user.role !== 'admin' || !user.market_id)
+      return send(res, 403, { message: 'Apenas administradores podem alterar o acesso ao histórico de vendas.' });
+    const { user_id: targetId, enabled } = req.body || {};
+    if (typeof enabled !== 'boolean' || (targetId === undefined ? enabled : !isUuid(targetId)))
+      return send(res, 400, { message: 'Informe um vendedor válido ou desative o acesso para todos os vendedores.' });
+    const rows = targetId === undefined
+      ? await sql`UPDATE nexo.users SET sales_history_enabled=false, updated_date=now() WHERE market_id=${user.market_id} AND role='vendedor' AND sales_history_enabled=true RETURNING id`
+      : await sql`UPDATE nexo.users SET sales_history_enabled=${enabled}, updated_date=now() WHERE market_id=${user.market_id} AND id=${targetId} AND role='vendedor' RETURNING id`;
+    if (targetId !== undefined && !rows.length)
+      return send(res, 404, { message: 'Vendedor não encontrado neste mercado.' });
+    return send(res, 200, { ok: true });
+  }
+
+  if (path[0] === 'users' && !path[1] && req.method === 'POST') {
     if (!['admin', 'super_admin', 'gerente'].includes(user.role))
       return send(res, 403, { message: 'Sem permissão.' });
     if (!user.market_id)

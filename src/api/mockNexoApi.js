@@ -12,6 +12,7 @@ import { matchesCashClosingSituation } from '../lib/cash-history.js';
 import { normalizeAvatarColor, randomAvatarColor } from '../lib/user-avatar.js';
 import { cashReviewFingerprint, cashReviewState } from '../lib/cash-review.js';
 import { productDuplicateMessage } from '../lib/product-duplicates.js';
+import { cashOpeningClock, isCashOpeningAllowed } from '../lib/cash-opening-time.js';
 
 function assertMockProductAvailable(product, products, excludeId = null) {
   const message = productDuplicateMessage(product, products, excludeId);
@@ -551,6 +552,7 @@ function limitEntityItems(name, items, limit) {
 }
 
 function collection(db, name) {
+  if (name === 'Sale') assertMockSalesHistory(currentMockUser(db));
   const map = {
     Product: 'products',
     Sale: 'sales',
@@ -751,6 +753,11 @@ function currentMockUser(db) {
   return savedUser ? { ...sessionUser, ...savedUser } : sessionUser;
 }
 
+function assertMockSalesHistory(user) {
+  if (user.role === 'vendedor' && user.sales_history_enabled === false)
+    throw new Error('O acesso ao histórico de vendas está desativado para esta conta.');
+}
+
 function financeDashboard(db) {
   const sales = completedSales(db);
   const revenue = round(sales.reduce((sum, sale) => sum + Number(sale.total || 0), 0));
@@ -860,6 +867,19 @@ export const mockNexoApi = {
     },
   },
   users: {
+    setSalesHistoryAccess: ({ user_id, enabled }) =>
+      withDb((db) => {
+        const actor = currentMockUser(db);
+        if (actor.role !== 'admin') throw new Error('Apenas administradores podem alterar esta permissão.');
+        if (typeof enabled !== 'boolean' || (user_id === undefined && enabled))
+          throw new Error('Informe um vendedor válido ou desative o acesso para todos os vendedores.');
+        const targets = mockUsers(db).filter((item) =>
+          item.market_id === actor.market_id && item.role === 'vendedor' && (user_id === undefined || item.id === user_id),
+        );
+        if (user_id !== undefined && !targets.length) throw new Error('Vendedor não encontrado neste mercado.');
+        for (const target of targets) target.sales_history_enabled = enabled;
+        return { ok: true };
+      }),
     create: (data) =>
       withDb((db) => {
         if (data.avatar_color !== undefined && currentMockUser(db).role !== 'admin') throw new Error('Apenas administradores podem escolher a cor do avatar.');
@@ -940,6 +960,27 @@ export const mockNexoApi = {
     reset: () => delay({ ok: true }),
   },
   cash: {
+    openingSchedule: () => withDb((db) => {
+      if (currentMockUser(db).role !== 'admin') throw new Error('Apenas administradores podem consultar a agenda.');
+      return { schedule: db.cashOpeningSchedule ?? null };
+    }),
+    updateOpeningSchedule: (schedule) => withDb((db) => {
+      if (currentMockUser(db).role !== 'admin') throw new Error('Apenas administradores podem alterar a agenda.');
+      db.cashOpeningSchedule = schedule;
+      return { schedule };
+    }),
+    openingCode: () => withDb((db) => {
+      if (currentMockUser(db).role !== 'admin') throw new Error('Apenas administradores podem consultar a senha.');
+      if (!db.cashOpeningSchedule) throw new Error('Ative a agenda de abertura antes de consultar a senha.');
+      const previous = db.cashOpeningCode;
+      if (!previous || (previous.used_on && previous.used_on < cashOpeningClock().date)) {
+        const number = Math.floor(Math.random() * 1_000_000);
+        const candidate = String(number).padStart(6, '0');
+        const code = candidate === previous?.code ? String((number + 1) % 1_000_000).padStart(6, '0') : candidate;
+        db.cashOpeningCode = { code, used_on: null };
+      }
+      return db.cashOpeningCode;
+    }),
     unreview: (cashId, reviewedAt) => withDb((db) => {
       const user = currentMockUser(db);
       if (!['admin', 'gerente'].includes(user.role)) throw new Error('Apenas gerentes e administradores podem desmarcar verificações.');
@@ -980,11 +1021,22 @@ export const mockNexoApi = {
           session: cashSessionForUser(user, session),
           summary: cashSummaryForUser(user, summary),
           closing_time: cashClosingAvailability(user),
+          opening_schedule: user.role === 'vendedor' ? db.cashOpeningSchedule ?? null : null,
         };
       }),
-    open: (openingAmount) =>
+    open: (openingAmount, openingCode = '') =>
       withDb((db) => {
         const user = currentMockUser(db);
+        if (db.cashSessions.some(item => item.seller_id === user.id && item.status === 'aberto'))
+          throw new Error('Já existe um caixa aberto para este usuário.');
+        if (user.role === 'vendedor' && !isCashOpeningAllowed(db.cashOpeningSchedule)) {
+          if (!openingCode) throw Object.assign(new Error('A abertura está fora da agenda. Use Abrir com senha.'), { code: 'code_required' });
+          const today = cashOpeningClock().date;
+          const current = db.cashOpeningCode;
+          if (current?.code !== openingCode || (current.used_on && current.used_on !== today))
+            throw new Error('Senha de abertura inválida ou expirada.');
+          current.used_on ??= today;
+        }
         const session = {
           id: id('cash'),
           seller_id: user.id,
@@ -1131,16 +1183,25 @@ export const mockNexoApi = {
       }),
   },
   sales: {
+    operationalDetail: (saleId, scope) =>
+      withDb((db) => {
+        const sale = db.sales.find((item) => item.id === saleId);
+        const user = currentMockUser(db);
+        const linkedFiado = db.fiados.some((item) => item.id === scope.fiado_id && item.sale_id === saleId);
+        if (!linkedFiado) assertMockSalesHistory(user);
+        return sale || null;
+      }),
     productHistory: (productId) =>
-      withDb((db) =>
-        db.sales.filter(
+      withDb((db) => {
+        assertMockSalesHistory(currentMockUser(db));
+        return db.sales.filter(
           (sale) =>
             sale.status === 'concluida' &&
             (sale.items || []).some(
               (item) => String(item.product_id) === String(productId),
             ),
-        ),
-      ),
+        );
+      }),
     complete: (data) =>
       withDb((db) => {
         const user = currentMockUser(db);
@@ -1235,6 +1296,7 @@ export const mockNexoApi = {
     list: (filters = {}) =>
       withDb((db) => {
         const user = currentMockUser(db);
+        assertMockSalesHistory(user);
         const page = Number(filters.page || 1);
         const pageSize = Number(filters.pageSize || 20);
         const effectiveFilters =
@@ -1257,6 +1319,7 @@ export const mockNexoApi = {
     report: (filters) =>
       withDb((db) => {
         const user = currentMockUser(db);
+        assertMockSalesHistory(user);
         if (user.role === 'vendedor')
           throw new Error('Relatórios financeiros de vendas são restritos a gerentes e administradores.');
         const sales = filterSales(db, filters).filter((sale) => sale.status === 'concluida');
@@ -1264,6 +1327,7 @@ export const mockNexoApi = {
       }),
     cancel: (saleId) =>
       withDb((db) => {
+        assertMockSalesHistory(currentMockUser(db));
         const sale = db.sales.find((item) => item.id === saleId);
         if (!sale || sale.status !== 'concluida') return sale;
         sale.status = 'cancelada';
@@ -1278,6 +1342,7 @@ export const mockNexoApi = {
       }),
     delete: (saleId) =>
       withDb((db) => {
+        assertMockSalesHistory(currentMockUser(db));
         db.sales = db.sales.filter((sale) => sale.id !== saleId);
         return { ok: true };
       }),

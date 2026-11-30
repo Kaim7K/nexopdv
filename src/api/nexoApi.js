@@ -59,6 +59,8 @@ const realNexoApi = {
   },
   users: {
     create: (data) => request('/users', { method: 'POST', body: data }),
+    setSalesHistoryAccess: (data) =>
+      request('/users/sales-history', { method: 'PATCH', body: data }),
   },
   markets: {
     list: () => request('/markets', { cacheTTL: 15_000 }),
@@ -136,10 +138,14 @@ const realNexoApi = {
   },
   cash: {
     current: () => request('/cash/current', { cacheTTL: 5_000 }),
-    open: (openingAmount) =>
+    openingSchedule: () => request('/cash/opening-schedule'),
+    updateOpeningSchedule: (schedule) =>
+      request('/cash/opening-schedule', { method: 'PATCH', body: { schedule } }),
+    openingCode: () => request('/cash/opening-code', { method: 'POST' }),
+    open: (openingAmount, openingCode = '') =>
       request('/cash/open', {
         method: 'POST',
-        body: { opening_amount: openingAmount },
+        body: { opening_amount: openingAmount, opening_code: openingCode || undefined },
       }),
     update: (id, data) =>
       request(`/cash/${id}`, {
@@ -215,6 +221,8 @@ const realNexoApi = {
       }),
   },
   sales: {
+    operationalDetail: (id, scope) =>
+      request(`/entities/Sale/${id}?${createQueryParams(scope)}`),
     complete: (data) =>
       request('/sales/complete', { method: 'POST', body: data }),
     nextNumber: () => request('/sales/next', { cacheTTL: 3_000 }),
