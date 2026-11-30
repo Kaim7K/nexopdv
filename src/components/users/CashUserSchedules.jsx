@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { ClipboardPaste, Copy, X } from 'lucide-react';
+
 const WEEKDAYS = [
   ['1', 'Segunda-feira'],
   ['2', 'Terça-feira'],
@@ -121,13 +124,18 @@ export default function CashUserSchedules({ form, setForm, showOpening }) {
 
 function TimeField({ label, day, value, selected, required, onChange }) {
   return (
-    <label className="grid min-w-0 gap-1 text-xs font-semibold">
-      {label}
-      <input type="time" aria-label={`${label} em ${day}`} value={value ?? ''}
-        disabled={!selected} required={selected && required} onChange={event => onChange(event.target.value)}
-        className="h-9 w-full min-w-0 rounded-lg border border-border bg-background px-1.5 text-xs outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:opacity-45" />
-    </label>
+    <div className="flex min-w-0 items-end gap-1">
+      <label className="grid min-w-0 flex-1 gap-1 text-xs font-semibold">
+        {label}
+        <input type="time" aria-label={`${label} em ${day}`} value={value ?? ''}
+          disabled={!selected} required={selected && required} onChange={event => onChange(event.target.value)}
+          className="h-9 w-full min-w-0 rounded-lg border border-border bg-background px-1.5 text-xs outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:opacity-45" />
+      </label>
+      <button type="button" aria-label={`Limpar horário — ${label}, ${day}`}
+        title="Deixar sem horário definido" disabled={!value} onClick={() => onChange('')}
+        className="grid h-9 w-8 shrink-0 place-items-center rounded-lg border border-border text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-45">
+        <X aria-hidden="true" className="h-4 w-4" />
+      </button>
+    </div>
   );
 }
-import { useState } from 'react';
-import { ClipboardPaste, Copy } from 'lucide-react';
