@@ -44,6 +44,9 @@ const entityNames = [
 
 const realNexoApi = {
   entities: Object.fromEntries(entityNames.map((name) => [name, entity(name)])),
+  fiados: {
+    month: (month) => request(`/entities/FiadoRecord?${createQueryParams({ month, sort: '-created_date' })}`),
+  },
   cache: httpClient.cache,
   auth: {
     me: () => request('/auth/me', { cacheTTL: 15_000 }),
@@ -138,9 +141,6 @@ const realNexoApi = {
   },
   cash: {
     current: () => request('/cash/current', { cacheTTL: 5_000 }),
-    openingSchedule: () => request('/cash/opening-schedule'),
-    updateOpeningSchedule: (schedule) =>
-      request('/cash/opening-schedule', { method: 'PATCH', body: { schedule } }),
     openingCode: () => request('/cash/opening-code', { method: 'POST' }),
     open: (openingAmount, openingCode = '') =>
       request('/cash/open', {

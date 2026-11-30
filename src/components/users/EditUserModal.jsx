@@ -8,6 +8,8 @@ import CashClosingScheduleField, { cashClosingScheduleFromUser } from '@/compone
 import AvatarColorField from './AvatarColorField';
 import { avatarColor } from '@/lib/user-avatar';
 import { useAuth } from '@/lib/AuthContext';
+import CashOpeningScheduleField from './CashOpeningScheduleField';
+import { isValidCashOpeningSchedule } from '@/lib/cash-opening-time';
 
 export default function EditUserModal({ user, isCurrentUser = false, actorRole = 'gerente', onClose, onSaved }) {
   const { checkUserAuth } = useAuth();
@@ -19,9 +21,11 @@ export default function EditUserModal({ user, isCurrentUser = false, actorRole =
     active: user.active !== false,
     cash_closing_time_enabled: Boolean(user.cash_closing_time_enabled),
     cash_closing_schedule: cashClosingScheduleFromUser(user),
+    cash_opening_schedule: user.cash_opening_schedule ?? null,
   });
   const [saving, setSaving] = useState(false);
   const canChangeRole = actorRole === 'admin';
+  const canSetOpeningSchedule = canChangeRole && form.role === 'vendedor';
   const canChangeStatus = actorRole === 'admin' ? !isCurrentUser : user.role === 'vendedor' && !isCurrentUser;
   const modalRef = useModalBehavior({ onClose, disabled: saving });
 
@@ -30,6 +34,8 @@ export default function EditUserModal({ user, isCurrentUser = false, actorRole =
     const fullName = form.full_name.trim();
     if (!fullName) return toast.error('Informe o nome do usuário.');
     if (isCurrentUser && !form.active) return toast.error('Você não pode desativar o próprio acesso.');
+    if (canSetOpeningSchedule && form.cash_opening_schedule && !isValidCashOpeningSchedule(form.cash_opening_schedule))
+      return toast.error('Selecione os dias e informe um intervalo de abertura válido.');
     if (
       form.cash_closing_time_enabled &&
       !Object.keys(form.cash_closing_schedule || {}).length
@@ -44,6 +50,7 @@ export default function EditUserModal({ user, isCurrentUser = false, actorRole =
       if (canChangeStatus) payload.active = form.active;
       payload.cash_closing_time_enabled = form.cash_closing_time_enabled;
       payload.cash_closing_schedule = form.cash_closing_schedule;
+      if (canSetOpeningSchedule) payload.cash_opening_schedule = form.cash_opening_schedule;
       await nexoApi.entities.User.update(user.id, payload);
       if (isCurrentUser) await checkUserAuth({ silent: true });
       toast.success('Usuário atualizado.');
@@ -97,6 +104,10 @@ export default function EditUserModal({ user, isCurrentUser = false, actorRole =
             {!canChangeStatus && <span className="mt-1 block text-xs text-muted-foreground">Este status não pode ser alterado pelo seu perfil.</span>}
           </div>
         </div>
+        {canSetOpeningSchedule && (
+          <CashOpeningScheduleField value={form.cash_opening_schedule}
+            onChange={cash_opening_schedule => setForm(previous => ({ ...previous, cash_opening_schedule }))} />
+        )}
         <fieldset className={`${form.role === 'vendedor' ? '' : 'hidden'} rounded-xl border border-border bg-muted/20 p-3`}>
           <label className="flex cursor-pointer items-start justify-between gap-3">
             <span>

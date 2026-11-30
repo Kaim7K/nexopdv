@@ -1,4 +1,12 @@
 const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
+export function isValidCashOpeningSchedule(schedule) {
+  return Boolean(schedule && Array.isArray(schedule.days) && schedule.days.length &&
+    schedule.days.every(day => Number.isInteger(day) && day >= 0 && day <= 6) &&
+    typeof schedule.start === 'string' && typeof schedule.end === 'string' &&
+    timePattern.test(schedule.start) && timePattern.test(schedule.end) && schedule.start <= schedule.end);
+}
 const clock = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/Sao_Paulo',
   weekday: 'short',

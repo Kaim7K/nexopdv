@@ -7,6 +7,7 @@ import {
   normalizeCashClosingSchedule,
   normalizeCashClosingTime,
 } from '../cash-access.js';
+import { isValidCashOpeningSchedule } from '../../src/lib/cash-opening-time.js';
 import { send } from '../http.js';
 import { normalizeAvatarColor } from '../../src/lib/user-avatar.js';
 
@@ -55,7 +56,7 @@ export async function handleEntityRequest(
       return send(
         res,
         200,
-        await sql`SELECT id,email,full_name,role,photo_url,avatar_color,active,sales_history_enabled,cash_closing_time_enabled,to_char(cash_closing_min_time,'HH24:MI') AS cash_closing_min_time,cash_closing_schedule,created_date,updated_date FROM nexo.users WHERE market_id=${user.market_id} AND active=true ORDER BY full_name NULLS LAST,email`,
+        await sql`SELECT id,email,full_name,role,photo_url,avatar_color,active,sales_history_enabled,cash_closing_time_enabled,to_char(cash_closing_min_time,'HH24:MI') AS cash_closing_min_time,cash_closing_schedule,cash_opening_schedule,created_date,updated_date FROM nexo.users WHERE market_id=${user.market_id} AND active=true ORDER BY full_name NULLS LAST,email`,
       );
     if (req.method === 'DELETE') {
       if (!isUuid(id))
@@ -166,6 +167,11 @@ export async function handleEntityRequest(
             message: 'Gerentes não podem alterar o próprio status.',
           });
       }
+      const openingSchedule = req.body.cash_opening_schedule;
+      if (openingSchedule !== undefined && (user.role !== 'admin' || (req.body.role || target.role) !== 'vendedor'))
+        return send(res, 403, { message: 'Apenas administradores podem configurar a abertura de caixa de vendedores.' });
+      if (openingSchedule != null && !isValidCashOpeningSchedule(openingSchedule))
+        return send(res, 400, { message: 'Selecione os dias e informe um intervalo de abertura válido.' });
       const fullName =
         req.body.full_name === undefined
           ? null
@@ -212,7 +218,7 @@ export async function handleEntityRequest(
         });
       const [, changedUsers] = await sql.transaction((tx) => [
         tx`SELECT id FROM nexo.markets WHERE id=${user.market_id} FOR UPDATE`,
-        tx`UPDATE nexo.users SET role=COALESCE(${req.body.role || null},role),full_name=COALESCE(${fullName},full_name),photo_url=COALESCE(${photoUrl},photo_url),avatar_color=COALESCE(${avatarColor},avatar_color),active=COALESCE(${typeof req.body.active === 'boolean' ? req.body.active : null},active),cash_closing_time_enabled=COALESCE(${typeof req.body.cash_closing_time_enabled === 'boolean' ? req.body.cash_closing_time_enabled : null},cash_closing_time_enabled),cash_closing_min_time=CASE WHEN ${closingTime !== undefined} THEN ${closingTime}::time WHEN ${closingSchedule !== undefined} THEN ${Object.values(closingSchedule || {})[0] || null}::time ELSE cash_closing_min_time END,cash_closing_schedule=CASE WHEN ${closingSchedule !== undefined} THEN ${JSON.stringify(closingSchedule || {})}::jsonb ELSE cash_closing_schedule END,updated_date=now() WHERE id=${id} AND market_id=${user.market_id} AND (${req.body.active !== true} OR active OR (SELECT count(*) FROM nexo.users existing WHERE existing.market_id=${user.market_id} AND existing.active) < COALESCE((SELECT CASE WHEN capacity.enabled_features ? 'catalog:essencial' THEN 1 WHEN capacity.enabled_features ? 'catalog:profissional' THEN 5 WHEN capacity.enabled_features ? 'catalog:completo' THEN 15 ELSE capacity.user_limit END FROM nexo.markets capacity WHERE capacity.id=${user.market_id}),2147483647)) RETURNING id,email,full_name,role,photo_url,avatar_color,active,cash_closing_time_enabled,to_char(cash_closing_min_time,'HH24:MI') AS cash_closing_min_time,cash_closing_schedule`,
+        tx`UPDATE nexo.users SET role=COALESCE(${req.body.role || null},role),full_name=COALESCE(${fullName},full_name),photo_url=COALESCE(${photoUrl},photo_url),avatar_color=COALESCE(${avatarColor},avatar_color),active=COALESCE(${typeof req.body.active === 'boolean' ? req.body.active : null},active),cash_closing_time_enabled=COALESCE(${typeof req.body.cash_closing_time_enabled === 'boolean' ? req.body.cash_closing_time_enabled : null},cash_closing_time_enabled),cash_closing_min_time=CASE WHEN ${closingTime !== undefined} THEN ${closingTime}::time WHEN ${closingSchedule !== undefined} THEN ${Object.values(closingSchedule || {})[0] || null}::time ELSE cash_closing_min_time END,cash_closing_schedule=CASE WHEN ${closingSchedule !== undefined} THEN ${JSON.stringify(closingSchedule || {})}::jsonb ELSE cash_closing_schedule END,cash_opening_schedule=CASE WHEN ${openingSchedule !== undefined} THEN ${openingSchedule == null ? null : JSON.stringify(openingSchedule)}::jsonb ELSE cash_opening_schedule END,updated_date=now() WHERE id=${id} AND market_id=${user.market_id} AND (${req.body.active !== true} OR active OR (SELECT count(*) FROM nexo.users existing WHERE existing.market_id=${user.market_id} AND existing.active) < COALESCE((SELECT CASE WHEN capacity.enabled_features ? 'catalog:essencial' THEN 1 WHEN capacity.enabled_features ? 'catalog:profissional' THEN 5 WHEN capacity.enabled_features ? 'catalog:completo' THEN 15 ELSE capacity.user_limit END FROM nexo.markets capacity WHERE capacity.id=${user.market_id}),2147483647)) RETURNING id,email,full_name,role,photo_url,avatar_color,active,cash_closing_time_enabled,to_char(cash_closing_min_time,'HH24:MI') AS cash_closing_min_time,cash_closing_schedule,cash_opening_schedule`,
       ]);
       const u = changedUsers[0];
       if (!u) return send(res, 409, { code: 'USER_LIMIT_REACHED', message: 'O limite de usuários do plano foi atingido.' });
@@ -366,8 +372,31 @@ export async function handleEntityRequest(
       1,
       Math.min(Number(req.query.limit) || 500, maxLimit),
     );
-    const rows =
-      table === 'fiado_records'
+    const month = table === 'fiado_records' ? req.query.month : undefined;
+    if (month !== undefined && (typeof month !== 'string' || !/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month)))
+      return send(res, 400, { message: 'Informe um mês válido.' });
+    const rows = month
+      ? await sql`
+          WITH period AS (
+            SELECT (${`${month}-01`}::date::timestamp AT TIME ZONE 'America/Sao_Paulo') AS starts_at,
+              ((${`${month}-01`}::date + interval '1 month') AT TIME ZONE 'America/Sao_Paulo') AS ends_at
+          )
+          SELECT id,data,created_date,updated_date
+          FROM nexo.records CROSS JOIN period
+          CROSS JOIN LATERAL (
+            SELECT CASE data->>'status'
+              WHEN 'quitado' THEN COALESCE(NULLIF(data->>'settlement_date','')::timestamptz,updated_date,created_date)
+              WHEN 'cancelado' THEN updated_date
+              ELSE created_date
+            END AS event_date
+          ) AS fiado
+          WHERE market_id=${user.market_id} AND entity='fiado_records'
+            AND data->>'archived' IS DISTINCT FROM 'true'
+            AND ((fiado.event_date >= period.starts_at AND fiado.event_date < period.ends_at)
+              OR (data->>'status'='pendente' AND now() >= period.starts_at AND now() < period.ends_at))
+          ORDER BY created_date DESC
+        `
+      : table === 'fiado_records'
         ? await sql`
             SELECT id,data,created_date,updated_date
             FROM nexo.records

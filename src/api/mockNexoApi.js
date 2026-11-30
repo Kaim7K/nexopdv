@@ -13,6 +13,7 @@ import { normalizeAvatarColor, randomAvatarColor } from '../lib/user-avatar.js';
 import { cashReviewFingerprint, cashReviewState } from '../lib/cash-review.js';
 import { productDuplicateMessage } from '../lib/product-duplicates.js';
 import { cashOpeningClock, isCashOpeningAllowed } from '../lib/cash-opening-time.js';
+import { matchesFiadoMonth } from '../lib/fiado-filters.js';
 
 function assertMockProductAvailable(product, products, excludeId = null) {
   const message = productDuplicateMessage(product, products, excludeId);
@@ -822,6 +823,11 @@ export const mockNexoApi = {
   entities: Object.fromEntries(
     ['Product', 'Sale', 'FiadoRecord', 'GeneralAudit', 'ProductAudit', 'SystemConfig', 'User', 'Market'].map((name) => [name, entityApi(name)]),
   ),
+  fiados: {
+    month: (month) => withDb((db) => sortItems(
+      db.fiados.filter(item => !item.archived && matchesFiadoMonth(item, month)), '-created_date',
+    )),
+  },
   cache: {
     clear: () => {},
     resetMock: () => {
@@ -960,18 +966,8 @@ export const mockNexoApi = {
     reset: () => delay({ ok: true }),
   },
   cash: {
-    openingSchedule: () => withDb((db) => {
-      if (currentMockUser(db).role !== 'admin') throw new Error('Apenas administradores podem consultar a agenda.');
-      return { schedule: db.cashOpeningSchedule ?? null };
-    }),
-    updateOpeningSchedule: (schedule) => withDb((db) => {
-      if (currentMockUser(db).role !== 'admin') throw new Error('Apenas administradores podem alterar a agenda.');
-      db.cashOpeningSchedule = schedule;
-      return { schedule };
-    }),
     openingCode: () => withDb((db) => {
       if (currentMockUser(db).role !== 'admin') throw new Error('Apenas administradores podem consultar a senha.');
-      if (!db.cashOpeningSchedule) throw new Error('Ative a agenda de abertura antes de consultar a senha.');
       const previous = db.cashOpeningCode;
       if (!previous || (previous.used_on && previous.used_on < cashOpeningClock().date)) {
         const number = Math.floor(Math.random() * 1_000_000);
@@ -1021,7 +1017,7 @@ export const mockNexoApi = {
           session: cashSessionForUser(user, session),
           summary: cashSummaryForUser(user, summary),
           closing_time: cashClosingAvailability(user),
-          opening_schedule: user.role === 'vendedor' ? db.cashOpeningSchedule ?? null : null,
+          opening_schedule: user.role === 'vendedor' ? user.cash_opening_schedule ?? null : null,
         };
       }),
     open: (openingAmount, openingCode = '') =>
@@ -1029,7 +1025,7 @@ export const mockNexoApi = {
         const user = currentMockUser(db);
         if (db.cashSessions.some(item => item.seller_id === user.id && item.status === 'aberto'))
           throw new Error('Já existe um caixa aberto para este usuário.');
-        if (user.role === 'vendedor' && !isCashOpeningAllowed(db.cashOpeningSchedule)) {
+        if (user.role === 'vendedor' && !isCashOpeningAllowed(user.cash_opening_schedule)) {
           if (!openingCode) throw Object.assign(new Error('A abertura está fora da agenda. Use Abrir com senha.'), { code: 'code_required' });
           const today = cashOpeningClock().date;
           const current = db.cashOpeningCode;

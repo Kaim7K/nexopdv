@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import ImageUploadField from '@/components/ImageUploadField';
 import StockAlertSettings from '@/components/settings/StockAlertSettings';
-import CashOpeningScheduleSettings from '@/components/settings/CashOpeningScheduleSettings';
+import CashOpeningCodeSettings from '@/components/settings/CashOpeningCodeSettings';
 import { deriveSidebarPalette, normalizeHex } from '@/lib/color-contrast';
 import {
   DEFAULT_PRODUCT_CATEGORIES,
@@ -786,7 +786,7 @@ export default function Configuracoes() {
                 className="h-5 w-5 accent-[var(--market-primary)]"
               />
             </label>
-            <CashOpeningScheduleSettings />
+            <CashOpeningCodeSettings />
           </section>
         )}
 

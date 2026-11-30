@@ -11,7 +11,6 @@ import { matchesCashClosingSituation } from '../../src/lib/cash-history.js';
 import { cashReviewState } from '../../src/lib/cash-review.js';
 import { reviewCashSession } from './review.js';
 
-const OPENING_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const OPENING_ERRORS = {
   forbidden: [403, 'Este perfil não pode abrir um caixa.'],
   already_open: [409, 'Já existe um caixa aberto para este usuário.'],
@@ -619,49 +618,24 @@ export async function handleCashRequest(
       });
     }
 
-    if (['opening-schedule', 'opening-code'].includes(path[1])) {
+    if (path[1] === 'opening-code') {
       if (user.role !== 'admin')
         return send(res, 403, { message: 'Apenas administradores podem gerenciar a abertura com senha.' });
-      if (path[1] === 'opening-code') {
-        if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
-        const candidate = String(randomInt(1_000_000)).padStart(6, '0');
-        const [row] = await sql`
-          SELECT code,used_on::text FROM nexo.current_cash_opening_code(${user.market_id}::uuid,${candidate}::text)
-        `;
-        return row ? send(res, 200, row) : send(res, 409, { message: 'Ative a agenda de abertura antes de consultar a senha.' });
-      }
-      if (req.method === 'GET') {
-        const [market] = await sql`SELECT cash_opening_schedule AS schedule FROM nexo.markets WHERE id=${user.market_id}`;
-        return send(res, 200, { schedule: market?.schedule ?? null });
-      }
-      if (req.method !== 'PATCH') return methodNotAllowed(res, ['GET', 'PATCH']);
-      const { schedule } = req.body;
-      if (schedule !== null && (
-        !schedule || !Array.isArray(schedule.days) || !schedule.days.length ||
-        !schedule.days.every(day => Number.isInteger(day) && day >= 0 && day <= 6) ||
-        typeof schedule.start !== 'string' || typeof schedule.end !== 'string' ||
-        !OPENING_TIME.test(schedule.start) || !OPENING_TIME.test(schedule.end) || schedule.start > schedule.end
-      )) return send(res, 400, { message: 'Selecione os dias e informe um intervalo válido dentro do mesmo dia.' });
-      const normalized = schedule === null ? null : {
-        days: [...new Set(schedule.days)].sort(),
-        start: schedule.start,
-        end: schedule.end,
-      };
-      await sql`
-        UPDATE nexo.markets SET cash_opening_schedule=${normalized === null ? null : JSON.stringify(normalized)}::jsonb,
-          updated_date=now()
-        WHERE id=${user.market_id}
+      if (req.method !== 'POST') return methodNotAllowed(res, ['POST']);
+      const candidate = String(randomInt(1_000_000)).padStart(6, '0');
+      const [row] = await sql`
+        SELECT code,used_on::text FROM nexo.current_cash_opening_code(${user.market_id}::uuid,${candidate}::text)
       `;
-      return send(res, 200, { schedule: normalized });
+      return row ? send(res, 200, row) : send(res, 409, { message: 'O mercado não está ativo.' });
     }
 
     if (path[1] === 'current') {
       if (!hasPlanFeature(user, 'cash_management')) return send(res, 200, { required: false, market_requires_cash: false, session: null, summary: null });
       if (req.method !== 'GET') return methodNotAllowed(res, ['GET']);
-      const [session, [market]] = await Promise.all([
+      const [session, [operator]] = await Promise.all([
         findOpenCashSession(sql, user.market_id, user.id),
         user.role === 'vendedor'
-          ? sql`SELECT cash_opening_schedule AS schedule FROM nexo.markets WHERE id=${user.market_id}`
+          ? sql`SELECT cash_opening_schedule AS schedule FROM nexo.users WHERE id=${user.id} AND market_id=${user.market_id}`
           : [],
       ]);
       const summary = session
@@ -675,7 +649,7 @@ export async function handleCashRequest(
         session: cashSessionForUser(user, session),
         summary: cashSummaryForUser(user, summary),
         closing_time: closingAvailability,
-        opening_schedule: market?.schedule ?? null,
+        opening_schedule: operator?.schedule ?? null,
       });
     }
 

@@ -153,6 +153,7 @@ export default function Financeiro() {
 function AdvancedFinance() {
   const { user } = useAuth();
   const [active, setActive] = useState('overview');
+  const [moreOpen, setMoreOpen] = useState(false);
   const [bootstrap, setBootstrap] = useState(null),
     [dashboard, setDashboard] = useState(null);
   const [range, setRange] = useState(rangePreset('month')),
@@ -262,7 +263,7 @@ function AdvancedFinance() {
               <button
                 type="button"
                 key={key}
-                onClick={() => setActive(key)}
+                onClick={() => { setActive(key); setMoreOpen(false); }}
                 aria-current={active === key ? 'page' : undefined}
                 className={`inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-xs font-bold transition ${active === key ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
               >
@@ -271,43 +272,45 @@ function AdvancedFinance() {
               </button>
             ))}
           </nav>
-          <details className="group relative">
-            <summary
-              className={`flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-xl px-3 text-xs font-bold transition marker:hidden ${secondaryActive ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
+          {secondaryGroups.length > 0 && (
+            <button
+              type="button"
+              aria-expanded={moreOpen}
+              aria-controls="finance-more-options"
+              onClick={() => setMoreOpen(open => !open)}
+              className={`flex min-h-10 items-center gap-2 rounded-xl px-3 text-xs font-bold transition ${secondaryActive ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}
             >
               {secondaryActive ? nav[1] : 'Mais opções'}
-              <ChevronDown className="h-4 w-4 transition group-open:rotate-180" />
-            </summary>
-            <div className="absolute right-0 z-30 mt-2 grid w-[min(620px,calc(100vw-3rem))] grid-cols-3 gap-4 rounded-2xl border border-border bg-card p-4 shadow-xl">
-              {secondaryGroups.map((group) => (
-                <div key={group.label}>
-                  <p className="mb-2 px-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                    {group.label}
-                  </p>
-                  <div className="space-y-1">
-                    {group.items.map(([key, label, Icon]) => (
-                      <button
-                        type="button"
-                        key={key}
-                        aria-label={`Abrir ${label}`}
-                        onClick={(event) => {
-                          setActive(key);
-                          event.currentTarget
-                            .closest('details')
-                            ?.removeAttribute('open');
-                        }}
-                        aria-current={active === key ? 'page' : undefined}
-                        className={`flex min-h-10 w-full items-center gap-2 rounded-xl px-2.5 text-left text-xs font-semibold transition ${active === key ? 'bg-accent/10 text-accent' : 'hover:bg-muted'}`}
-                      >
-                        <Icon className="h-4 w-4 shrink-0" />
-                        {label}
-                      </button>
-                    ))}
+              <ChevronDown aria-hidden="true" className={`h-4 w-4 transition ${moreOpen ? 'rotate-180' : ''}`} />
+            </button>
+          )}
+        </div>
+        <div id="finance-more-options" className={moreOpen ? 'mt-2 hidden grid-cols-3 gap-3 border-t border-border px-2 pb-2 pt-3 lg:grid' : 'hidden'}>
+          {secondaryGroups.map((group) => (
+            <div key={group.label}>
+              <p className="mb-2 px-2 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                {group.label}
+              </p>
+              <div className="space-y-1">
+                {group.items.map(([key, label, Icon]) => (
+                  <button
+                    type="button"
+                    key={key}
+                    aria-label={`Abrir ${label}`}
+                    onClick={() => {
+                      setActive(key);
+                      setMoreOpen(false);
+                    }}
+                    aria-current={active === key ? 'page' : undefined}
+                    className={`flex min-h-10 w-full items-center gap-2 rounded-xl px-2.5 text-left text-xs font-semibold transition ${active === key ? 'bg-accent/10 text-accent' : 'hover:bg-muted'}`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" />
+                    {label}
+                  </button>
+                ))}
                   </div>
                 </div>
               ))}
-            </div>
-          </details>
         </div>
       </section>
       <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">

@@ -6,7 +6,7 @@ const ENTITY_MODULES = {
 };
 
 function cashModule(action) {
-  if (['opening-schedule', 'opening-code'].includes(action)) return 'configuracoes';
+  if (action === 'opening-code') return 'configuracoes';
   return ['current', 'open', 'close', 'settings'].includes(action)
     ? 'pdv'
     : 'caixas';

@@ -1,16 +1,16 @@
-import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { nexoApi } from '@/api/nexoApi';
 import { toast } from 'react-hot-toast';
-import { Archive, Ban, Banknote, CalendarRange, Check, Clock, CreditCard, HandCoins, Phone, QrCode, RotateCcw, Search, X } from 'lucide-react';
-import { formatCurrency, formatDateTime } from '@/lib/helpers';
+import { Archive, Ban, Banknote, Check, ChevronLeft, ChevronRight, Clock, CreditCard, Eye, HandCoins, Phone, QrCode, RotateCcw, Search, X } from 'lucide-react';
+import { formatCurrency, formatDateTime, getPaymentLabel } from '@/lib/helpers';
 import { usePagination } from '@/hooks/use-pagination';
 import PaginationControls from '@/components/common/PaginationControls';
 import { useModalBehavior } from '@/hooks/use-modal-behavior';
 import { useConfirm } from '@/components/common/ConfirmProvider';
 import { ErrorState } from '@/components/common/PageState';
 import { getPaymentVisual } from '@/components/common/visualTokens';
-import { matchesFiadoFilters } from '@/lib/fiado-filters';
+import { fiadoMonth, matchesFiadoFilters, shiftFiadoMonth } from '@/lib/fiado-filters';
 import {
   FilterPanel,
   MetricCard,
@@ -25,6 +25,7 @@ const SETTLEMENT_METHODS = [
   ['credito', 'Crédito', CreditCard],
   ['outros', 'Outros', Banknote],
 ];
+const monthLabel = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 export default function Fiados() {
   const confirm = useConfirm();
@@ -35,9 +36,11 @@ export default function Fiados() {
   const [loadError, setLoadError] = useState('');
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
-  const [filterStatus, setFilterStatus] = useState('');
-  const [settledFrom, setSettledFrom] = useState('');
-  const [settledTo, setSettledTo] = useState('');
+  const [filterStatus, setFilterStatus] = useState('pendente');
+  const currentMonth = fiadoMonth();
+  const [month, setMonth] = useState(fiadoMonth);
+  const loadSequence = useRef(0);
+  const [detail, setDetail] = useState(null);
   const [settleFiado, setSettleFiado] = useState(null);
   const [receiveAmount, setReceiveAmount] = useState('');
   const [receiveOperation, setReceiveOperation] = useState('');
@@ -52,21 +55,26 @@ export default function Fiados() {
     onClose: () => { setSettleFiado(null); setCancelFiado(null); },
   });
 
-  const loadFiados = async () => {
+  const loadFiados = useCallback(async () => {
+    const sequence = ++loadSequence.current;
     setLoading(true);
     setLoadError('');
     try {
-      const data = await nexoApi.entities.FiadoRecord.list('-created_date', 1000);
-      setFiados(data.filter((item) => item.archived !== true));
+      const data = await nexoApi.fiados.month(month);
+      if (sequence === loadSequence.current) setFiados(data);
     } catch (error) {
+      if (sequence !== loadSequence.current) return;
       setLoadError(error.message || 'Não foi possível carregar os fiados.');
       toast.error(error.message || 'Erro ao carregar fiados.');
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
-  };
+  }, [month]);
 
-  useEffect(() => { loadFiados(); }, []);
+  useEffect(() => {
+    loadFiados();
+    return () => { loadSequence.current++; };
+  }, [loadFiados]);
 
   useEffect(() => {
     if (!settleFiado?.sale_id) {
@@ -104,14 +112,12 @@ export default function Fiados() {
         matchesFiadoFilters(item, {
           query: deferredSearch,
           status: filterStatus,
-          settledFrom,
-          settledTo,
         }),
       ),
-    [fiados, deferredSearch, filterStatus, settledFrom, settledTo],
+    [fiados, deferredSearch, filterStatus],
   );
 
-  const totals = useMemo(() => filtered.reduce((totals, item) => {
+  const totals = useMemo(() => fiados.filter(item => matchesFiadoFilters(item, { query: deferredSearch })).reduce((totals, item) => {
     if (item.status === 'pendente') {
       totals.pending += Number(item.pending_amount ?? item.total_amount ?? 0);
       totals.pendingCount++;
@@ -119,7 +125,7 @@ export default function Fiados() {
       totals.settled += Number(item.total_amount || 0);
     }
     return totals;
-  }, { pending: 0, settled: 0, pendingCount: 0 }), [filtered]);
+  }, { pending: 0, settled: 0, pendingCount: 0 }), [fiados, deferredSearch]);
 
   const { page, setPage, pageCount, visibleItems: visibleFiados, pageSize } = usePagination(filtered, 20);
 
@@ -212,12 +218,18 @@ export default function Fiados() {
     }
   };
 
-  const hasFilters = Boolean(search || filterStatus || settledFrom || settledTo);
+  const hasFilters = Boolean(search || filterStatus !== 'pendente' || month !== currentMonth);
+  const changeMonth = next => {
+    if (next === month) return;
+    loadSequence.current++;
+    setLoading(true);
+    setFiados([]);
+    setMonth(next);
+  };
   const clearFilters = () => {
     setSearch('');
-    setFilterStatus('');
-    setSettledFrom('');
-    setSettledTo('');
+    setFilterStatus('pendente');
+    changeMonth(currentMonth);
   };
 
   return (
@@ -237,7 +249,7 @@ export default function Fiados() {
       </div>
 
       <FilterPanel aria-label="Filtros de fiados">
-        <div className="grid gap-1.5 sm:grid-cols-2 sm:gap-2 xl:grid-cols-[minmax(15rem,1fr)_170px_160px_160px_auto]">
+        <div className="grid gap-1.5 sm:grid-cols-2 sm:gap-2 xl:grid-cols-[minmax(15rem,1fr)_170px_250px_auto]">
           <label className="relative">
             <span className="sr-only">Buscar fiados</span>
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -249,39 +261,17 @@ export default function Fiados() {
             <option value="quitado">Quitados</option>
             <option value="cancelado">Cancelados</option>
           </select>
-          <label className="relative">
-            <span className="pointer-events-none absolute left-9 top-0.5 text-[9px] font-bold uppercase tracking-wide text-muted-foreground">Quitados de</span>
-            <CalendarRange className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="date"
-              aria-label="Quitados de"
-              title="Data inicial da quitação"
-              value={settledFrom}
-              max={settledTo || undefined}
-              onChange={event => setSettledFrom(event.target.value)}
-              className="h-9 w-full rounded-lg border border-border bg-background pb-0.5 pl-9 pr-2 pt-3 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 sm:h-10"
-            />
-          </label>
-          <label className="relative">
-            <span className="pointer-events-none absolute left-9 top-0.5 text-[9px] font-bold uppercase tracking-wide text-muted-foreground">Quitados até</span>
-            <CalendarRange className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="date"
-              aria-label="Quitados até"
-              title="Data final da quitação"
-              value={settledTo}
-              min={settledFrom || undefined}
-              onChange={event => setSettledTo(event.target.value)}
-              className="h-9 w-full rounded-lg border border-border bg-background pb-0.5 pl-9 pr-2 pt-3 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20 sm:h-10"
-            />
-          </label>
-          {hasFilters && <button type="button" onClick={clearFilters} className="min-h-9 rounded-lg border border-border px-3 text-sm font-bold hover:bg-muted sm:min-h-10">Limpar</button>}
+          <div className="flex h-9 items-center justify-between rounded-lg border border-border bg-background sm:h-10" aria-label="Navegação por mês">
+            <button type="button" aria-label="Mês anterior" disabled={processing} onClick={() => changeMonth(shiftFiadoMonth(month, -1))} className="grid h-full w-10 place-items-center hover:bg-muted disabled:opacity-40">
+              <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+            </button>
+            <span aria-live="polite" className="px-2 text-center text-sm font-semibold capitalize">{monthLabel.format(new Date(`${month}-01T12:00:00Z`))}</span>
+            <button type="button" aria-label="Próximo mês" disabled={processing || month >= currentMonth} onClick={() => changeMonth(shiftFiadoMonth(month, 1))} className="grid h-full w-10 place-items-center hover:bg-muted disabled:opacity-40">
+              <ChevronRight aria-hidden="true" className="h-4 w-4" />
+            </button>
+          </div>
+          {hasFilters && <button type="button" disabled={processing} onClick={clearFilters} className="min-h-9 rounded-lg border border-border px-3 text-sm font-bold hover:bg-muted sm:min-h-10">Limpar</button>}
         </div>
-        {(settledFrom || settledTo) && filterStatus !== 'quitado' && (
-          <p className="mt-2 text-xs text-muted-foreground">
-            O período filtra apenas os quitados. Fiados pendentes continuam visíveis em qualquer data.
-          </p>
-        )}
       </FilterPanel>
 
       {loading ? (
@@ -315,9 +305,14 @@ export default function Fiados() {
                     {item.observation && <p className="mt-1 line-clamp-1 text-sm text-muted-foreground">{item.observation}</p>}
                     {settled && item.settlement_date && <p className="mt-2 text-xs text-emerald-700 dark:text-emerald-300">Quitado em {formatDateTime(item.settlement_date)} · {item.settlement_method || 'forma não informada'}</p>}
                   </div>
-                  <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end">
+                  <div className="flex flex-wrap items-center justify-between gap-3 sm:flex-col sm:items-end">
                     <strong className="text-base font-black tabular-nums sm:text-lg">{formatCurrency(pending ? item.pending_amount ?? item.total_amount : item.total_amount)}</strong>
-                    <div className="flex gap-2">
+                    <div className="flex flex-wrap gap-2">
+                      <button type="button" onClick={() => setDetail(item)}
+                        aria-label={`Ver detalhes do fiado de ${item.responsible_name}`}
+                        title="Ver detalhes" className="grid h-9 w-9 place-items-center rounded-lg border border-border text-muted-foreground hover:bg-muted hover:text-foreground">
+                        <Eye aria-hidden="true" className="h-4 w-4" />
+                      </button>
                       {pending && (
                         <>
                           <button type="button" onClick={() => setSettleFiado(item)} className="min-h-9 rounded-lg bg-emerald-600 px-3 text-xs font-bold text-white hover:bg-emerald-700">Receber</button>
@@ -348,6 +343,8 @@ export default function Fiados() {
       {!loading && filtered.length > 0 && (
         <PaginationControls page={page} pageCount={pageCount} total={filtered.length} pageSize={pageSize} onPageChange={setPage} />
       )}
+
+      {detail && <FiadoDetail item={detail} onClose={() => setDetail(null)} />}
 
       {settleFiado && (
         <div className="modal-overlay" onMouseDown={event => event.target === event.currentTarget && !processing && setSettleFiado(null)} role="presentation">
@@ -425,6 +422,103 @@ export default function Fiados() {
       )}
     </div>
   );
+}
+
+function FiadoDetail({ item, onClose }) {
+  const [sale, setSale] = useState(null);
+  const [loading, setLoading] = useState(Boolean(item.sale_id));
+  const [error, setError] = useState('');
+  const modalRef = useModalBehavior({ onClose });
+
+  useEffect(() => {
+    if (!item.sale_id) return undefined;
+    let active = true;
+    nexoApi.sales.operationalDetail(item.sale_id, { fiado_id: item.id })
+      .then(data => { if (active) setSale(data); })
+      .catch(() => { if (active) setError('Não foi possível consultar os itens e os dados da venda vinculada.'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [item.id, item.sale_id]);
+
+  const seller = item.seller_name || sale?.seller_name;
+  const saleDate = sale?.created_date || item.created_date;
+  const salePayments = sale?.payment_history || [];
+  const recordedInitial = salePayments.filter(payment => payment.origin === 'venda');
+  const initialPayments = recordedInitial.length ? recordedInitial : (sale?.payments || [])
+    .filter(payment => payment.method && payment.method !== 'fiado')
+    .map(payment => ({ ...payment, origin: 'venda', operator_name: seller, created_at: saleDate }));
+  const installments = item.payment_history?.length
+    ? item.payment_history
+    : salePayments.filter(payment => payment.origin !== 'venda');
+  const payments = [...initialPayments, ...installments];
+  if (!installments.length && item.settlement_date) payments.push({
+    amount: item.paid_amount || item.total_amount || item.amount,
+    method: item.settlement_method,
+    operator_name: item.settled_by_name,
+    created_at: item.settlement_date,
+  });
+
+  return (
+    <div className="modal-overlay" onMouseDown={event => event.target === event.currentTarget && onClose()} role="presentation">
+      <div ref={modalRef} tabIndex={-1} className="modal-panel sm:max-w-xl" role="dialog" aria-modal="true" aria-labelledby="fiado-detail-title">
+        <ModalHeader id="fiado-detail-title" title="Detalhes do fiado" subtitle={`${item.responsible_name} · Venda #${item.sale_number || '—'}`} onClose={onClose} disabled={false} />
+        <div className="modal-body space-y-4">
+          <StatusBadge status={item.status} />
+          <dl className="grid grid-cols-2 gap-3 rounded-xl border border-border p-3 text-sm">
+            <DetailValue label="Quem vendeu" value={seller} />
+            <DetailValue label="Data e hora da venda" value={saleDate && formatDateTime(saleDate)} />
+            <DetailValue label="Valor fiado" value={formatCurrency(item.total_amount ?? item.amount)} />
+            <DetailValue label="Saldo pendente" value={formatCurrency(item.pending_amount ?? (item.status === 'pendente' ? item.total_amount ?? item.amount : 0))} />
+            {item.phone && <DetailValue label="Telefone" value={item.phone} />}
+            {item.settlement_date && (
+              <>
+                <DetailValue label="Quem quitou" value={item.settled_by_name} />
+                <DetailValue label="Data e hora da quitação" value={formatDateTime(item.settlement_date)} />
+              </>
+            )}
+          </dl>
+          {item.observation && <p className="whitespace-pre-wrap break-words text-sm"><strong>Observação</strong><br />{item.observation}</p>}
+          {loading && <p role="status" className="text-sm text-muted-foreground">Consultando a venda vinculada…</p>}
+          {error && <p role="status" className="text-sm text-muted-foreground">{error}</p>}
+          <section className="space-y-2">
+            <h3 className="text-sm font-bold">Pagamentos e recebimentos</h3>
+            {payments.map((payment, index) => (
+              <div key={payment.id || index} className="rounded-lg border border-border p-2.5 text-sm">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <strong>{payment.method ? getPaymentLabel(payment.method) : 'Forma não informada'}</strong>
+                  <strong>{formatCurrency(payment.amount)}</strong>
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {payment.operator_name || 'Operador não informado'} · {payment.created_at ? formatDateTime(payment.created_at) : 'Data não informada'}
+                </p>
+                {(payment.origin === 'venda' || payment.status === 'estornado') && (
+                  <p className="mt-1 text-xs font-semibold">{payment.status === 'estornado' ? 'Estornado' : 'Pago na venda'}</p>
+                )}
+              </div>
+            ))}
+            {!payments.length && !loading && <p className="text-sm text-muted-foreground">Nenhum pagamento registrado.</p>}
+          </section>
+          {sale?.items?.length > 0 && (
+            <section className="space-y-2">
+              <h3 className="text-sm font-bold">Itens da venda</h3>
+              <ul className="divide-y divide-border rounded-lg border border-border px-3">
+                {sale.items.map((product, index) => (
+                  <li key={index} className="flex justify-between gap-2 py-2 text-sm">
+                    <span>{product.quantity || product.weight || 1} × {product.product_name || product.name || 'Produto'}</span>
+                    <span className="shrink-0 font-semibold">{formatCurrency(product.subtotal)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function DetailValue({ label, value }) {
+  return <div className="min-w-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="break-words font-semibold">{value || 'Não informado'}</dd></div>;
 }
 
 function StatusBadge({ status }) {

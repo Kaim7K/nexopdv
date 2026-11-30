@@ -49,6 +49,7 @@ import {
   normalizeCashClosingSchedule,
   normalizeCashClosingTime,
 } from '../server/cash-access.js';
+import { isValidCashOpeningSchedule } from '../src/lib/cash-opening-time.js';
 
 const ENTITIES = {
   Product: 'products',
@@ -1417,6 +1418,11 @@ async function routeHandler(req, res) {
       return send(res, 403, {
         message: 'Gerentes podem criar apenas usuários vendedores.',
       });
+    const openingSchedule = req.body.cash_opening_schedule;
+    if (openingSchedule !== undefined && (user.role !== 'admin' || (req.body.role || 'vendedor') !== 'vendedor'))
+      return send(res, 403, { message: 'Apenas administradores podem configurar a abertura de caixa de vendedores.' });
+    if (openingSchedule != null && !isValidCashOpeningSchedule(openingSchedule))
+      return send(res, 400, { message: 'Selecione os dias e informe um intervalo de abertura válido.' });
     const [capacity] =
       await sql`SELECT market.user_limit,(SELECT count(*)::int FROM nexo.users WHERE market_id=market.id AND active) AS user_count FROM nexo.markets market WHERE market.id=${user.market_id}`;
     if (
@@ -1475,7 +1481,7 @@ async function routeHandler(req, res) {
       Object.values(resolvedClosingSchedule)[0] || closingTime;
     const [, createdRows] = await sql.transaction((tx) => [
       tx`SELECT id FROM nexo.markets WHERE id=${user.market_id} FOR UPDATE`,
-      tx`INSERT INTO nexo.users(market_id,email,password_hash,full_name,role,photo_url,avatar_color,cash_closing_time_enabled,cash_closing_min_time,cash_closing_schedule) SELECT ${user.market_id},${email},${hash},${String(req.body.full_name || email).trim() || email},${req.body.role || 'vendedor'},${photoUrl},${avatarColor},${closingTimeEnabled},${legacyClosingTime}::time,${JSON.stringify(resolvedClosingSchedule)}::jsonb FROM nexo.markets capacity WHERE capacity.id=${user.market_id} AND ((SELECT count(*) FROM nexo.users existing WHERE existing.market_id=capacity.id AND existing.active) < COALESCE(CASE WHEN capacity.enabled_features ? 'catalog:essencial' THEN 1 WHEN capacity.enabled_features ? 'catalog:profissional' THEN 5 WHEN capacity.enabled_features ? 'catalog:completo' THEN 15 ELSE capacity.user_limit END,2147483647)) RETURNING id,email,full_name,role,photo_url,avatar_color,cash_closing_time_enabled,to_char(cash_closing_min_time,'HH24:MI') AS cash_closing_min_time,cash_closing_schedule`,
+      tx`INSERT INTO nexo.users(market_id,email,password_hash,full_name,role,photo_url,avatar_color,cash_closing_time_enabled,cash_closing_min_time,cash_closing_schedule,cash_opening_schedule) SELECT ${user.market_id},${email},${hash},${String(req.body.full_name || email).trim() || email},${req.body.role || 'vendedor'},${photoUrl},${avatarColor},${closingTimeEnabled},${legacyClosingTime}::time,${JSON.stringify(resolvedClosingSchedule)}::jsonb,${openingSchedule == null ? null : JSON.stringify(openingSchedule)}::jsonb FROM nexo.markets capacity WHERE capacity.id=${user.market_id} AND ((SELECT count(*) FROM nexo.users existing WHERE existing.market_id=capacity.id AND existing.active) < COALESCE(CASE WHEN capacity.enabled_features ? 'catalog:essencial' THEN 1 WHEN capacity.enabled_features ? 'catalog:profissional' THEN 5 WHEN capacity.enabled_features ? 'catalog:completo' THEN 15 ELSE capacity.user_limit END,2147483647)) RETURNING id,email,full_name,role,photo_url,avatar_color,cash_closing_time_enabled,to_char(cash_closing_min_time,'HH24:MI') AS cash_closing_min_time,cash_closing_schedule,cash_opening_schedule`,
     ]);
     const created = createdRows[0];
     if (!created) return send(res, 409, { code: 'USER_LIMIT_REACHED', message: 'O limite de usuários do plano foi atingido.' });
