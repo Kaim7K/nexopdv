@@ -129,7 +129,7 @@ test('agenda semanal aceita vários dias e horários e bloqueia dias não seleci
   assert.match(scheduleField, /Segunda-feira/);
   assert.match(scheduleField, /Domingo/);
   assert.match(scheduleField, /type="time"/);
-  assert.match(scheduleField, /Abrir das/);
+  assert.match(scheduleField, /Abrir a partir das/);
   assert.match(scheduleField, /Fechar a partir das/);
 });
 

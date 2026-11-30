@@ -8,7 +8,8 @@ const WEEKDAYS = [
   ['0', 'Domingo'],
 ];
 
-const DEFAULT_OPENING = { start: '08:00', end: '18:00' };
+const OPENING_END = '23:59';
+const DEFAULT_OPENING = { start: '08:00', end: OPENING_END };
 const DEFAULT_CLOSING = '19:00';
 
 export const defaultCashClosingSchedule = (time = DEFAULT_CLOSING) =>
@@ -22,6 +23,7 @@ export function cashClosingScheduleFromUser(user) {
 }
 
 export default function CashUserSchedules({ form, setForm, showOpening }) {
+  const [copiedDay, setCopiedDay] = useState(null);
   if (form.role !== 'vendedor') return null;
 
   const opening = showOpening ? form.cash_opening_schedule || {} : {};
@@ -31,7 +33,7 @@ export default function CashUserSchedules({ form, setForm, showOpening }) {
   const updateDay = (day, hours, minimum) => {
     const nextOpening = { ...opening };
     const nextClosing = { ...closing };
-    if (hours?.start || hours?.end) nextOpening[day] = hours;
+    if (hours?.start) nextOpening[day] = { start: hours.start, end: OPENING_END };
     else delete nextOpening[day];
     if (minimum) nextClosing[day] = minimum;
     else delete nextClosing[day];
@@ -44,6 +46,7 @@ export default function CashUserSchedules({ form, setForm, showOpening }) {
   };
 
   const toggleSchedule = checked => {
+    setCopiedDay(null);
     setForm(previous => ({
       ...previous,
       ...(showOpening && {
@@ -65,15 +68,17 @@ export default function CashUserSchedules({ form, setForm, showOpening }) {
       </label>
       {enabled && (
         <>
-          <p className="mt-1 text-xs text-muted-foreground">Horário de Brasília.</p>
+          <p className="mt-1 text-xs text-muted-foreground" aria-live="polite">
+            {copiedDay ? `Horários copiados de ${copiedDay.label}.` : 'Horário de Brasília.'}
+          </p>
           <div className="mt-3 grid gap-1.5">
             {WEEKDAYS.map(([day, label]) => {
               const hours = opening[day];
               const minimum = closing[day];
               const selected = Boolean(hours || minimum);
               return (
-                <div key={day} className={`grid items-center gap-2 rounded-lg border p-2 ${selected ? 'border-accent/35 bg-accent/5' : 'border-border bg-background'} ${showOpening ? 'sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(0,1fr)]' : 'grid-cols-2'}`}>
-                  <label className="flex min-w-0 items-center gap-2 text-xs font-bold">
+                <div key={day} className={`grid grid-cols-2 items-center gap-2 rounded-lg border p-2 ${selected ? 'border-accent/35 bg-accent/5' : 'border-border bg-background'} ${showOpening ? 'sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]' : 'sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]'}`}>
+                  <label className="col-span-2 flex min-w-0 items-center gap-2 text-xs font-bold sm:col-span-1">
                     <input type="checkbox" checked={selected}
                       onChange={event => {
                         const checked = event.target.checked;
@@ -83,15 +88,24 @@ export default function CashUserSchedules({ form, setForm, showOpening }) {
                     {label}
                   </label>
                   {showOpening && (
-                    <div className="grid min-w-0 grid-cols-2 gap-1.5">
-                      <TimeField label="Abrir das" day={label} value={hours?.start} selected={selected}
-                        required={Boolean(hours?.end)} onChange={start => updateDay(day, { ...hours, start }, minimum)} />
-                      <TimeField label="Abrir até" day={label} value={hours?.end} selected={selected}
-                        required={Boolean(hours?.start)} onChange={end => updateDay(day, { ...hours, end }, minimum)} />
-                    </div>
+                    <TimeField label="Abrir a partir das" day={label} value={hours?.start} selected={selected}
+                      required={false} onChange={start => updateDay(day, { start }, minimum)} />
                   )}
                   <TimeField label="Fechar a partir das" day={label} value={minimum} selected={selected}
                     required={!showOpening} onChange={time => updateDay(day, hours, time)} />
+                  <div className="col-span-2 flex justify-end gap-1 sm:col-span-1">
+                    <button type="button" aria-label={`Copiar horários de ${label}`} title="Copiar horários" disabled={!selected}
+                      onClick={() => setCopiedDay({ day, label, hours, minimum })}
+                      className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border px-2 text-xs font-semibold hover:bg-muted disabled:opacity-45">
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" /> Copiar
+                    </button>
+                    <button type="button" aria-label={`Colar horários em ${label}`} title="Colar horários"
+                      disabled={!copiedDay || copiedDay.day === day}
+                      onClick={() => updateDay(day, copiedDay.hours, copiedDay.minimum)}
+                      className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border px-2 text-xs font-semibold hover:bg-muted disabled:opacity-45">
+                      <ClipboardPaste className="h-3.5 w-3.5" aria-hidden="true" /> Colar
+                    </button>
+                  </div>
                 </div>
               );
             })}
@@ -115,3 +129,5 @@ function TimeField({ label, day, value, selected, required, onChange }) {
     </label>
   );
 }
+import { useState } from 'react';
+import { ClipboardPaste, Copy } from 'lucide-react';
