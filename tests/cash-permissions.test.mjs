@@ -122,16 +122,15 @@ test('agenda semanal aceita vários dias e horários e bloqueia dias não seleci
       'src',
       'components',
       'users',
-      'CashClosingScheduleField.jsx',
+      'CashUserSchedules.jsx',
     ),
     'utf8',
   );
-  const sharedDay = readFileSync(join(root, 'src', 'components', 'users', 'CashScheduleDay.jsx'), 'utf8');
-  assert.match(scheduleField, /<CashScheduleDay/);
-  assert.match(sharedDay, /Segunda-feira/);
-  assert.match(sharedDay, /Domingo/);
-  assert.match(sharedDay, /type="time"/);
-  assert.match(scheduleField, /toggleDay/);
+  assert.match(scheduleField, /Segunda-feira/);
+  assert.match(scheduleField, /Domingo/);
+  assert.match(scheduleField, /type="time"/);
+  assert.match(scheduleField, /Abrir das/);
+  assert.match(scheduleField, /Fechar a partir das/);
 });
 
 test('API remove valores financeiros do resumo de caixa do vendedor', () => {

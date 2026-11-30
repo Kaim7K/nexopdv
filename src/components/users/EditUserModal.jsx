@@ -4,11 +4,10 @@ import { nexoApi } from '@/api/nexoApi';
 import { toast } from 'react-hot-toast';
 import ImageUploadField from '@/components/ImageUploadField';
 import { useModalBehavior } from '@/hooks/use-modal-behavior';
-import { cashClosingScheduleFromUser } from '@/components/users/CashClosingScheduleField';
 import AvatarColorField from './AvatarColorField';
 import { avatarColor } from '@/lib/user-avatar';
 import { useAuth } from '@/lib/AuthContext';
-import CashUserSchedules from './CashUserSchedules';
+import CashUserSchedules, { cashClosingScheduleFromUser } from './CashUserSchedules';
 import { cashOpeningScheduleByDay, isValidCashOpeningSchedule } from '@/lib/cash-opening-time';
 
 export default function EditUserModal({ user, isCurrentUser = false, actorRole = 'gerente', onClose, onSaved }) {
