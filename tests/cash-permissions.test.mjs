@@ -14,6 +14,23 @@ import { cashOpeningClock, cashOpeningScheduleByDay, isCashOpeningAllowed, isVal
 
 const root = process.cwd();
 
+test('um domingo sem limite permite abrir e fechar o caixa o dia todo', () => {
+  const seller = {
+    role: 'vendedor',
+    cash_closing_time_enabled: true,
+    cash_closing_schedule: { 0: '00:00', 1: '19:00' },
+  };
+  const opening = { 0: { start: '00:00', end: '23:59' }, 1: { start: '13:00', end: '23:59' } };
+  for (const instant of ['2026-11-29T03:00:00Z', '2026-11-30T02:59:59Z']) {
+    const now = new Date(instant);
+    assert.equal(isCashOpeningAllowed(opening, now), true);
+    assert.equal(cashClosingAvailability(seller, now).can_close, true);
+  }
+  const monday = new Date('2026-11-30T04:00:00Z');
+  assert.equal(isCashOpeningAllowed(opening, monday), false);
+  assert.equal(cashClosingAvailability(seller, monday).can_close, false);
+});
+
 test('a agenda de abertura usa o dia e o minuto de Brasília', () => {
   const schedule = { 1: { start: '08:00', end: '18:00' }, 2: { start: '10:00', end: '12:00' } };
   assert.equal(isCashOpeningAllowed(schedule, new Date('2026-11-30T10:59:59Z')), false);

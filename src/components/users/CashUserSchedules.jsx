@@ -14,6 +14,7 @@ const WEEKDAYS = [
 const OPENING_END = '23:59';
 const DEFAULT_OPENING = { start: '08:00', end: OPENING_END };
 const DEFAULT_CLOSING = '19:00';
+const UNRESTRICTED_START = '00:00';
 
 export const defaultCashClosingSchedule = (time = DEFAULT_CLOSING) =>
   Object.fromEntries(WEEKDAYS.map(([day]) => [day, time]));
@@ -79,6 +80,8 @@ export default function CashUserSchedules({ form, setForm, showOpening }) {
               const hours = opening[day];
               const minimum = closing[day];
               const selected = Boolean(hours || minimum);
+              const unrestricted = minimum === UNRESTRICTED_START &&
+                (!showOpening || (hours?.start === UNRESTRICTED_START && hours?.end === OPENING_END));
               return (
                 <div key={day} className={`grid grid-cols-2 items-center gap-2 rounded-lg border p-2 ${selected ? 'border-accent/35 bg-accent/5' : 'border-border bg-background'} ${showOpening ? 'sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]' : 'sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]'}`}>
                   <label className="col-span-2 flex min-w-0 items-center gap-2 text-xs font-bold sm:col-span-1">
@@ -96,7 +99,12 @@ export default function CashUserSchedules({ form, setForm, showOpening }) {
                   )}
                   <TimeField label="Fechar a partir das" day={label} value={minimum} selected={selected}
                     required={!showOpening} onChange={time => updateDay(day, hours, time)} />
-                  <div className="col-span-2 flex justify-end gap-1 sm:col-span-1">
+                  <div className="col-span-2 flex flex-wrap justify-end gap-1 sm:col-span-1">
+                    <button type="button" aria-label={`Liberar horários de ${label}`} disabled={unrestricted}
+                      onClick={() => updateDay(day, showOpening ? { start: UNRESTRICTED_START } : null, UNRESTRICTED_START)}
+                      className={`min-h-9 rounded-lg border px-2 text-xs font-semibold ${unrestricted ? 'border-accent/35 bg-accent/10 text-accent' : 'border-border hover:bg-muted'}`}>
+                      Sem limite
+                    </button>
                     <button type="button" aria-label={`Copiar horários de ${label}`} title="Copiar horários" disabled={!selected}
                       onClick={() => setCopiedDay({ day, label, hours, minimum })}
                       className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-border px-2 text-xs font-semibold hover:bg-muted disabled:opacity-45">
