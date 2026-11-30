@@ -7,8 +7,8 @@ import UserAvatar from '@/components/common/UserAvatar';
 import AvatarColorField from '@/components/users/AvatarColorField';
 import { randomAvatarColor } from '@/lib/user-avatar';
 import EditUserModal from '@/components/users/EditUserModal';
-import CashClosingScheduleField, { defaultCashClosingSchedule } from '@/components/users/CashClosingScheduleField';
-import CashOpeningScheduleField from '@/components/users/CashOpeningScheduleField';
+import { defaultCashClosingSchedule } from '@/components/users/CashClosingScheduleField';
+import CashUserSchedules from '@/components/users/CashUserSchedules';
 import { isValidCashOpeningSchedule } from '@/lib/cash-opening-time';
 import ImageUploadField from '@/components/ImageUploadField';
 import { useConfirm } from '@/components/common/ConfirmProvider';
@@ -317,7 +317,7 @@ export default function Usuarios() {
           <form
             ref={createModalRef}
             onSubmit={create}
-            className="modal-panel sm:max-w-lg"
+            className={`modal-panel ${user.role === 'admin' && form.role === 'vendedor' ? 'sm:max-w-3xl' : 'sm:max-w-lg'}`}
             role="dialog"
             aria-modal="true"
             aria-labelledby="create-user-title"
@@ -366,32 +366,7 @@ export default function Usuarios() {
               />
               {user.role === 'admin' && <AvatarColorField name={form.full_name || form.email} value={form.avatar_color} onChange={avatar_color => setForm(previous => ({ ...previous, avatar_color }))} />}
               </div>
-              {user.role === 'admin' && form.role === 'vendedor' && (
-                <div className="sm:col-span-2">
-                  <CashOpeningScheduleField value={form.cash_opening_schedule}
-                    onChange={cash_opening_schedule => setForm(previous => ({ ...previous, cash_opening_schedule }))} />
-                </div>
-              )}
-              <fieldset className={`${form.role === 'vendedor' ? '' : 'hidden'} rounded-lg border border-border bg-muted/20 p-3 sm:col-span-2`}>
-                <label className="flex cursor-pointer items-start justify-between gap-3">
-                  <span>
-                    <span className="block text-sm font-bold">Agenda de fechamento do caixa</span>
-                    <span className="mt-1 block text-xs text-muted-foreground">Escolha os dias e horários mínimos no horário de Brasília.</span>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={form.cash_closing_time_enabled}
-                    onChange={event => setForm(previous => ({ ...previous, cash_closing_time_enabled: event.target.checked }))}
-                    className="mt-1 h-4 w-4 accent-[var(--market-primary)]"
-                  />
-                </label>
-                {form.cash_closing_time_enabled && (
-                  <CashClosingScheduleField
-                    value={form.cash_closing_schedule}
-                    onChange={cash_closing_schedule => setForm(previous => ({ ...previous, cash_closing_schedule }))}
-                  />
-                )}
-              </fieldset>
+              <CashUserSchedules form={form} setForm={setForm} showOpening={user.role === 'admin'} />
             </div>
 
             <div className="modal-footer">

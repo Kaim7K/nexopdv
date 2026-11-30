@@ -4,11 +4,11 @@ import { nexoApi } from '@/api/nexoApi';
 import { toast } from 'react-hot-toast';
 import ImageUploadField from '@/components/ImageUploadField';
 import { useModalBehavior } from '@/hooks/use-modal-behavior';
-import CashClosingScheduleField, { cashClosingScheduleFromUser } from '@/components/users/CashClosingScheduleField';
+import { cashClosingScheduleFromUser } from '@/components/users/CashClosingScheduleField';
 import AvatarColorField from './AvatarColorField';
 import { avatarColor } from '@/lib/user-avatar';
 import { useAuth } from '@/lib/AuthContext';
-import CashOpeningScheduleField from './CashOpeningScheduleField';
+import CashUserSchedules from './CashUserSchedules';
 import { cashOpeningScheduleByDay, isValidCashOpeningSchedule } from '@/lib/cash-opening-time';
 
 export default function EditUserModal({ user, isCurrentUser = false, actorRole = 'gerente', onClose, onSaved }) {
@@ -65,7 +65,7 @@ export default function EditUserModal({ user, isCurrentUser = false, actorRole =
 
   return (
     <div className="modal-overlay" onMouseDown={event => event.target === event.currentTarget && !saving && onClose()} role="presentation">
-      <form ref={modalRef} onSubmit={save} className="modal-panel sm:max-w-lg" role="dialog" aria-modal="true" aria-labelledby="edit-user-title">
+      <form ref={modalRef} onSubmit={save} className={`modal-panel ${canSetOpeningSchedule ? 'sm:max-w-3xl' : 'sm:max-w-lg'}`} role="dialog" aria-modal="true" aria-labelledby="edit-user-title">
         <div className="modal-header">
           <div>
             <h2 id="edit-user-title" className="modal-title">Editar usuário</h2>
@@ -104,30 +104,7 @@ export default function EditUserModal({ user, isCurrentUser = false, actorRole =
             {!canChangeStatus && <span className="mt-1 block text-xs text-muted-foreground">Este status não pode ser alterado pelo seu perfil.</span>}
           </div>
         </div>
-        {canSetOpeningSchedule && (
-          <CashOpeningScheduleField value={form.cash_opening_schedule}
-            onChange={cash_opening_schedule => setForm(previous => ({ ...previous, cash_opening_schedule }))} />
-        )}
-        <fieldset className={`${form.role === 'vendedor' ? '' : 'hidden'} rounded-xl border border-border bg-muted/20 p-3`}>
-          <label className="flex cursor-pointer items-start justify-between gap-3">
-            <span>
-              <span className="block text-sm font-bold">Agenda de fechamento do caixa</span>
-              <span className="mt-1 block text-xs text-muted-foreground">Escolha os dias permitidos e os horários mínimos no horário de Brasília.</span>
-            </span>
-            <input
-              type="checkbox"
-              checked={form.cash_closing_time_enabled}
-              onChange={event => setForm(previous => ({ ...previous, cash_closing_time_enabled: event.target.checked }))}
-              className="mt-1 h-4 w-4 accent-[var(--market-primary)]"
-            />
-          </label>
-          {form.cash_closing_time_enabled && (
-            <CashClosingScheduleField
-              value={form.cash_closing_schedule}
-              onChange={cash_closing_schedule => setForm(previous => ({ ...previous, cash_closing_schedule }))}
-            />
-          )}
-        </fieldset>
+        <CashUserSchedules form={form} setForm={setForm} showOpening={canSetOpeningSchedule} />
         </div>
 
         <div className="modal-footer">

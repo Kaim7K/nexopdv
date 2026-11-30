@@ -126,9 +126,11 @@ test('agenda semanal aceita vários dias e horários e bloqueia dias não seleci
     ),
     'utf8',
   );
-  assert.match(scheduleField, /Segunda-feira/);
-  assert.match(scheduleField, /Domingo/);
-  assert.match(scheduleField, /type="time"/);
+  const sharedDay = readFileSync(join(root, 'src', 'components', 'users', 'CashScheduleDay.jsx'), 'utf8');
+  assert.match(scheduleField, /<CashScheduleDay/);
+  assert.match(sharedDay, /Segunda-feira/);
+  assert.match(sharedDay, /Domingo/);
+  assert.match(sharedDay, /type="time"/);
   assert.match(scheduleField, /toggleDay/);
 });
 
