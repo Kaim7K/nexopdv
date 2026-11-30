@@ -1,5 +1,6 @@
 const DAYS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
-const DEFAULT_SCHEDULE = { days: [1, 2, 3, 4, 5], start: '08:00', end: '18:00' };
+const DEFAULT_WINDOW = { start: '08:00', end: '18:00' };
+const DEFAULT_SCHEDULE = Object.fromEntries([1, 2, 3, 4, 5].map(day => [day, DEFAULT_WINDOW]));
 
 export default function CashOpeningScheduleField({ value, onChange }) {
   return (
@@ -12,30 +13,39 @@ export default function CashOpeningScheduleField({ value, onChange }) {
       </label>
       {value && (
         <>
-          <fieldset className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            <legend className="mb-1.5 text-xs font-semibold">Dias permitidos para abrir</legend>
-            {DAYS.map((day, index) => (
-              <label key={day} className="flex items-center gap-1.5 text-sm">
-                <input type="checkbox" checked={value.days.includes(index)}
-                  onChange={event => onChange({
-                    ...value,
-                    days: event.target.checked ? [...value.days, index].sort() : value.days.filter(item => item !== index),
-                  })} />
-                {day}
-              </label>
-            ))}
-          </fieldset>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="text-xs font-semibold">
-              Abertura a partir das
-              <input type="time" value={value.start} className="field mt-1"
-                onChange={event => onChange({ ...value, start: event.target.value })} />
-            </label>
-            <label className="text-xs font-semibold">
-              Abertura até as
-              <input type="time" value={value.end} className="field mt-1"
-                onChange={event => onChange({ ...value, end: event.target.value })} />
-            </label>
+          <div className="divide-y divide-border">
+            {DAYS.map((day, index) => {
+              const window = value[index];
+              const changeTime = (field, time) => onChange({ ...value, [index]: { ...window, [field]: time } });
+              return (
+                <div key={day} className="grid items-center gap-2 py-2 sm:grid-cols-[6rem_1fr]">
+                  <label className="flex items-center gap-2 text-sm font-semibold">
+                    <input type="checkbox" checked={Boolean(window)}
+                      onChange={event => {
+                        const next = { ...value };
+                        if (event.target.checked) next[index] = DEFAULT_WINDOW;
+                        else delete next[index];
+                        onChange(next);
+                      }} />
+                    {day}
+                  </label>
+                  {window && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="text-xs font-semibold">
+                        Das
+                        <input type="time" aria-label={`${day}, horário inicial`} value={window.start}
+                          className="field mt-1 min-w-0" onChange={event => changeTime('start', event.target.value)} />
+                      </label>
+                      <label className="text-xs font-semibold">
+                        Até
+                        <input type="time" aria-label={`${day}, horário final`} value={window.end}
+                          className="field mt-1 min-w-0" onChange={event => changeTime('end', event.target.value)} />
+                      </label>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
           <p className="text-xs text-muted-foreground">Horário de Brasília. Fora da agenda, a abertura exige senha.</p>
         </>

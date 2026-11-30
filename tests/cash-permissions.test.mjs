@@ -10,16 +10,25 @@ import {
   normalizeCashClosingTime,
 } from '../server/cash-access.js';
 import { isCashClosingTimeBlocked } from '../src/lib/cash-closing-time.js';
-import { cashOpeningClock, isCashOpeningAllowed } from '../src/lib/cash-opening-time.js';
+import { cashOpeningClock, cashOpeningScheduleByDay, isCashOpeningAllowed, isValidCashOpeningSchedule } from '../src/lib/cash-opening-time.js';
 
 const root = process.cwd();
 
 test('a agenda de abertura usa o dia e o minuto de Brasília', () => {
-  const schedule = { days: [1], start: '08:00', end: '18:00' };
+  const schedule = { 1: { start: '08:00', end: '18:00' }, 2: { start: '10:00', end: '12:00' } };
   assert.equal(isCashOpeningAllowed(schedule, new Date('2026-11-30T10:59:59Z')), false);
   assert.equal(isCashOpeningAllowed(schedule, new Date('2026-11-30T11:00:00Z')), true);
   assert.equal(isCashOpeningAllowed(schedule, new Date('2026-11-30T21:00:59Z')), true);
   assert.equal(isCashOpeningAllowed(schedule, new Date('2026-11-30T21:01:00Z')), false);
+  assert.equal(isCashOpeningAllowed(schedule, new Date('2026-12-01T11:00:00Z')), false);
+  assert.equal(isCashOpeningAllowed(schedule, new Date('2026-12-01T13:00:00Z')), true);
+  assert.equal(isCashOpeningAllowed(schedule, new Date('2026-12-02T13:00:00Z')), false);
+  assert.equal(isValidCashOpeningSchedule(schedule), true);
+  assert.equal(isValidCashOpeningSchedule({ 2: { start: '12:00', end: '10:00' } }), false);
+  assert.deepEqual(cashOpeningScheduleByDay({ days: [1, 2], start: '10:00', end: '12:00' }), {
+    1: { start: '10:00', end: '12:00' },
+    2: { start: '10:00', end: '12:00' },
+  });
   assert.deepEqual(cashOpeningClock(new Date('2026-12-01T02:59:59Z')), { date: '2026-11-30', day: 1, time: '23:59' });
   assert.deepEqual(cashOpeningClock(new Date('2026-12-01T03:00:00Z')), { date: '2026-12-01', day: 2, time: '00:00' });
 });

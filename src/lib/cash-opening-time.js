@@ -2,10 +2,17 @@ const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 export function isValidCashOpeningSchedule(schedule) {
-  return Boolean(schedule && Array.isArray(schedule.days) && schedule.days.length &&
-    schedule.days.every(day => Number.isInteger(day) && day >= 0 && day <= 6) &&
-    typeof schedule.start === 'string' && typeof schedule.end === 'string' &&
-    timePattern.test(schedule.start) && timePattern.test(schedule.end) && schedule.start <= schedule.end);
+  if (!schedule || typeof schedule !== 'object' || Array.isArray(schedule)) return false;
+  const days = Object.entries(schedule);
+  return days.length > 0 && days.every(([day, window]) =>
+    /^[0-6]$/.test(day) && window &&
+    typeof window.start === 'string' && typeof window.end === 'string' &&
+    timePattern.test(window.start) && timePattern.test(window.end) && window.start <= window.end);
+}
+
+export function cashOpeningScheduleByDay(schedule) {
+  if (!Array.isArray(schedule?.days)) return schedule;
+  return Object.fromEntries(schedule.days.map(day => [day, { start: schedule.start, end: schedule.end }]));
 }
 const clock = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/Sao_Paulo',
@@ -30,5 +37,6 @@ export function cashOpeningClock(now = new Date()) {
 export function isCashOpeningAllowed(schedule, now = new Date()) {
   if (!schedule) return true;
   const { day, time } = cashOpeningClock(now);
-  return schedule.days.includes(day) && time >= schedule.start && time <= schedule.end;
+  const window = cashOpeningScheduleByDay(schedule)[day];
+  return Boolean(window && time >= window.start && time <= window.end);
 }

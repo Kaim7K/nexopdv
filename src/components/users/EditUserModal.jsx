@@ -9,7 +9,7 @@ import AvatarColorField from './AvatarColorField';
 import { avatarColor } from '@/lib/user-avatar';
 import { useAuth } from '@/lib/AuthContext';
 import CashOpeningScheduleField from './CashOpeningScheduleField';
-import { isValidCashOpeningSchedule } from '@/lib/cash-opening-time';
+import { cashOpeningScheduleByDay, isValidCashOpeningSchedule } from '@/lib/cash-opening-time';
 
 export default function EditUserModal({ user, isCurrentUser = false, actorRole = 'gerente', onClose, onSaved }) {
   const { checkUserAuth } = useAuth();
@@ -21,7 +21,7 @@ export default function EditUserModal({ user, isCurrentUser = false, actorRole =
     active: user.active !== false,
     cash_closing_time_enabled: Boolean(user.cash_closing_time_enabled),
     cash_closing_schedule: cashClosingScheduleFromUser(user),
-    cash_opening_schedule: user.cash_opening_schedule ?? null,
+    cash_opening_schedule: cashOpeningScheduleByDay(user.cash_opening_schedule) ?? null,
   });
   const [saving, setSaving] = useState(false);
   const canChangeRole = actorRole === 'admin';
