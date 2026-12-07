@@ -83,7 +83,7 @@ export default function AdminConfiguracoes() {
     const accepted = await confirm({
       title: "Recarregar todos os dispositivos?",
       description:
-        "Todas as pessoas conectadas terão a página recarregada em até 10 segundos. Use esta opção depois que uma atualização estiver publicada.",
+        "Os dispositivos conectados recarregam ao verificar a atualização durante o uso ou ao voltar à aba. Use esta opção depois que a atualização estiver publicada.",
       confirmLabel: "Recarregar dispositivos",
       tone: "destructive",
     });
@@ -313,7 +313,7 @@ export default function AdminConfiguracoes() {
             <div>
               <strong className="block text-sm">Atualização global</strong>
               <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                Recarrega o sistema em todos os dispositivos que estiverem conectados.
+                Solicita a atualização dos dispositivos conectados assim que voltarem a usar o sistema.
               </p>
             </div>
             <button

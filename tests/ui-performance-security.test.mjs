@@ -55,7 +55,8 @@ assert.match(settings, /isAccentDistinct/, 'O sistema deve impedir combinações
 assert.match(auth, /localStorage/, 'A sessão deve manter cache persistente para evitar deslogar ao fechar a aba.');
 assert.match(api, /24 \* 90/, 'Login com manter conectado deve criar sessão longa.');
 assert.match(layout, /ROUTE_PREFETCHERS/, 'As páginas devem ser pré-carregadas por intenção.');
-assert.match(reloadWatcher, /POLL_INTERVAL_MS = 60_000/, 'O verificador de recarregamento deve evitar polling agressivo.');
+assert.match(reloadWatcher, /CHECK_INTERVAL_MS = 60_000/, 'A atividade do usuário deve disparar no máximo uma checagem por minuto.');
+assert.doesNotMatch(reloadWatcher, /setInterval/, 'Uma aba parada não deve consultar o sinal de recarregamento periodicamente.');
 assert.match(reloadWatcher, /ERROR_RETRY_MS = 5 \* 60_000/, 'Falhas no verificador de recarregamento devem aplicar backoff.');
 assert.match(googleImages, /window\.open/, 'A pesquisa deve abrir no navegador do usuário.');
 assert.match(pdv, /window\.setInterval/, 'O rascunho deve manter heartbeat enquanto a tela está ativa.');
