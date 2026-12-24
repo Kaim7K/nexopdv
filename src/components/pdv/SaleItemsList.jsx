@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef } from 'react';
-import { Minus, Package, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Copy, Minus, Package, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
   formatCurrency,
   formatCurrencyInput,
@@ -11,6 +11,7 @@ export default function SaleItemsList({
   onUpdateQuantity,
   onUpdateWeight,
   onUpdatePrice,
+  onDuplicateItem,
   onRemoveItem,
 }) {
   const listRef = useRef(null);
@@ -26,11 +27,12 @@ export default function SaleItemsList({
     // Price edits, decreases and removals keep the operator's scroll position.
     const previousByProduct = new Map();
     for (const item of previousItems) {
-      if (!previousByProduct.has(item.product_id)) previousByProduct.set(item.product_id, item);
+      const key = item._line_id || item.product_id;
+      if (!previousByProduct.has(key)) previousByProduct.set(key, item);
     }
     let latestIndex = -1;
     items.forEach((item, index) => {
-      const previous = previousByProduct.get(item.product_id);
+      const previous = previousByProduct.get(item._line_id || item.product_id);
       if (
         !previous ||
         Number(item.quantity) > Number(previous.quantity) ||
@@ -140,6 +142,17 @@ export default function SaleItemsList({
                 >
                   <Plus className="h-4 w-4" />
                 </button>
+                {item.allow_pdv_price_edit && (
+                  <button
+                    type="button"
+                    aria-label={`Duplicar ${item.product_name}`}
+                    title="Criar outra linha com valor independente"
+                    onClick={() => onDuplicateItem(index)}
+                    className="grid h-8 w-8 place-items-center rounded-lg border border-amber-300 text-amber-700 hover:bg-amber-50 sm:h-9 sm:w-9"
+                  >
+                    <Copy className="h-4 w-4" />
+                  </button>
+                )}
               </div>
             )}
           </div>

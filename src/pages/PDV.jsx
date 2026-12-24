@@ -105,6 +105,7 @@ export default function PDV() {
   const [showQuickProduct, setShowQuickProduct] = useState(null);
   const [showReceipt, setShowReceipt] = useState(null);
   const [showPriceCorrection, setShowPriceCorrection] = useState(false);
+  const [calculatorOpen, setCalculatorOpen] = useState(false);
   const [maxMinimized, setMaxMinimized] = useState(3);
   const [saleNumber, setSaleNumber] = useState(1);
   const nextMinimizedId = useRef(1);
@@ -561,6 +562,7 @@ export default function PDV() {
     let timeout;
     const handler = (event) => {
       const active = document.activeElement;
+      if (calculatorOpen && document.querySelector('[aria-label="Calculadora do PDV"]')?.contains(active)) return;
       if (
         active &&
         (active.tagName === 'INPUT' ||
@@ -585,7 +587,7 @@ export default function PDV() {
     };
     document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
-  }, [products, activeSale, modalsOpen]);
+  }, [products, activeSale, modalsOpen, calculatorOpen]);
 
   useEffect(() => {
     const handler = (event) => {
@@ -680,6 +682,15 @@ export default function PDV() {
       ...previous,
       items: updateSaleItemPrice(previous.items, index, price),
     })), []);
+
+  const duplicateItem = useCallback((index) =>
+    setActiveSale((previous) => {
+      const item = previous.items[index];
+      if (!item?.allow_pdv_price_edit) return previous;
+      const copy = { ...item, _line_id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`, quantity: 1, weight: item.unit === 'peso' ? 0.1 : null };
+      copy.subtotal = Number(copy.unit_price || 0) * (copy.unit === 'peso' ? copy.weight : 1);
+      return { ...previous, items: [...previous.items.slice(0, index + 1), copy, ...previous.items.slice(index + 1)] };
+    }), []);
 
   const removeItem = useCallback((index) =>
     setActiveSale((previous) => ({
@@ -935,10 +946,12 @@ export default function PDV() {
               onUpdateQuantity={updateQuantity}
               onUpdateWeight={updateWeight}
               onUpdatePrice={updatePrice}
+              onDuplicateItem={duplicateItem}
               onRemoveItem={removeItem}
               canDiscount
               minimizedCount={minimizedSales.length}
               maxMinimized={canUseSimultaneous ? maxMinimized : 0}
+              onCalculatorOpenChange={setCalculatorOpen}
             />
           </div>
         </div>

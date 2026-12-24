@@ -2,6 +2,7 @@ import React from 'react';
 import { AlertTriangle, CreditCard, Minimize2, ShoppingCart, Tag, Trash2 } from 'lucide-react';
 import { calculateSaleTotals, formatCurrency } from '@/lib/helpers';
 import SaleItemsList from './SaleItemsList';
+import PdvCalculator from './PdvCalculator';
 
 const Kbd = ({ children }) => (
   <kbd className="hidden rounded-md border border-current/20 bg-black/10 px-2 py-1 font-mono text-xs font-bold leading-none sm:inline-block">{children}</kbd>
@@ -16,10 +17,12 @@ export default function SaleSummary({
   onUpdateQuantity,
   onUpdateWeight,
   onUpdatePrice,
+  onDuplicateItem,
   onRemoveItem,
   canDiscount,
   minimizedCount,
   maxMinimized,
+  onCalculatorOpenChange,
 }) {
   const { subtotal, discount, total, totalItems } = calculateSaleTotals(sale);
   const canMinimize = minimizedCount < maxMinimized;
@@ -46,7 +49,7 @@ export default function SaleSummary({
         </div>
       )}
 
-      <SaleItemsList items={sale.items} onUpdateQuantity={onUpdateQuantity} onUpdateWeight={onUpdateWeight} onUpdatePrice={onUpdatePrice} onRemoveItem={onRemoveItem} />
+      <SaleItemsList items={sale.items} onUpdateQuantity={onUpdateQuantity} onUpdateWeight={onUpdateWeight} onUpdatePrice={onUpdatePrice} onDuplicateItem={onDuplicateItem} onRemoveItem={onRemoveItem} />
 
       <div className="pdv-sale-totals bg-muted/20 px-2.5 py-2 sm:px-4 sm:py-2.5">
         <div className="mb-1.5 flex justify-between text-[11px] text-muted-foreground sm:mb-2 sm:text-xs">
@@ -66,7 +69,7 @@ export default function SaleSummary({
       </div>
 
       <div className="space-y-1.5 p-2 sm:p-2.5">
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-3 gap-1.5">
           <button type="button" onClick={onDiscardClick} disabled={!sale.items.length} title="Descartar venda (F6)" className="flex min-h-9 items-center justify-center gap-2 rounded-lg border border-border text-destructive transition-colors hover:bg-destructive/5 disabled:cursor-not-allowed disabled:opacity-30 sm:min-h-10">
             <Trash2 className="h-4 w-4 sm:h-5 sm:w-5" />
             <span className="text-xs font-semibold sm:text-sm">Descartar</span>
@@ -77,6 +80,7 @@ export default function SaleSummary({
             <span className="text-xs font-semibold sm:text-sm">Minimizar</span>
             <Kbd>F7</Kbd>
           </button>
+          <PdvCalculator onOpenChange={onCalculatorOpenChange} />
         </div>
         <button type="button" onClick={onPaymentClick} disabled={!sale.items.length} title="Pagamento (F1)" className="flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-accent px-4 text-sm font-black text-accent-foreground transition-colors hover:bg-accent/90 disabled:cursor-not-allowed disabled:opacity-30 sm:min-h-11 sm:text-base xl:min-h-12">
           <CreditCard className="h-5 w-5 sm:h-6 sm:w-6" /> Pagamento <Kbd>F1</Kbd>

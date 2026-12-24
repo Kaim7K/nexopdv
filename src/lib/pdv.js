@@ -172,7 +172,7 @@ const saleItemFromProduct = product => {
 
 export const addProductToSaleItems = (items, product) => {
   const existing = items.find(item => item.product_id === product.id);
-  if (!existing) return [...items, saleItemFromProduct(product)];
+  if (!existing || product.allow_pdv_price_edit) return [...items, saleItemFromProduct(product)];
 
   if (product.unit === 'peso') {
     return items.map(item => {
